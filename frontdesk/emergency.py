@@ -189,7 +189,12 @@ def detect(text: str) -> str | None:
     return next((kind for kind in ORDER if kind in kinds), None)
 
 
+SHOUTS = {
+    sound([word]): kind for word, kind in (("gas", "gas"), ("gaff", "gas"), ("smoke", "fire"), ("smoking", "fire"))
+}
+
+
 def shouted(text: str) -> str | None:
     """A single word in answer to "How can I help?". Speech recognition writes "Guess" or "Gaff" for a shout of "Gas!"."""
     words = re.findall(r"[a-z]+", normalise(text).lower())
-    return "gas" if len(words) == 1 and sound(words) in ("gas", "gaf") else None
+    return SHOUTS.get(sound(words)) if len(words) == 1 else None

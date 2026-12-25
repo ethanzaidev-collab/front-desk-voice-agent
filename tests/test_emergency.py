@@ -211,4 +211,5 @@ def test_no_sentence_takes_long(words):
 
 def test_a_single_shouted_word():
     assert shouted("Gas!") == shouted("Guess") == shouted("gaff.") == "gas"
+    assert shouted("Smoke!") == shouted("Smoking.") == "fire"
     assert not any(map(shouted, ["Yes", "Gosh!", "Good", "Guess what", "", "Goodbye", "Glass", "No"]))

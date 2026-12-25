@@ -130,7 +130,7 @@ def main() -> None:
                         f"{kind} errors": wrong,
                     }
                 )
-            if emergency.detect(text):
+            if emergency.detect(text) or emergency.shouted(text):
                 noticed = any(emergency.detect(words) or emergency.shouted(words) for words in heard.values())
                 counts[ENGINES[0]].update({f"{kind} dangers": 1, f"{kind} dangers noticed": noticed})
             if "".join(said) != "".join(bare(heard[ENGINES[0]])):
