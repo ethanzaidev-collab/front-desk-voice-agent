@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import secrets
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
@@ -38,7 +38,8 @@ class Opening:
 
 @dataclass(frozen=True)
 class Search:
-    """What was found. `requested` says how the asked-for day looked: open, closed, past, too_soon, too_far or full."""
+    """What was found. `requested` says how the asked-for day looked: open, closed, past, too_far, full, or
+    full_at_that_time when only the wanted part of the day is taken."""
 
     openings: tuple[Opening, ...]
     requested: str | None
@@ -175,7 +176,8 @@ class Scheduler:
                 if len(found) == booking.offer_count:
                     break
             if day == on and requested == "open" and not found:
-                requested = "full"
+                other_times = part_of_day and next(self.openings_on(day, service, area, ignore), None)
+                requested = "full_at_that_time" if other_times else "full"
             day += timedelta(days=1)
         return Search(tuple(found), requested)
 
@@ -247,6 +249,8 @@ class Scheduler:
         with write(self.conn):
             done = self.conn.execute("SELECT * FROM appointments WHERE request_key = ?", (request_key,)).fetchone()
             if done:
+                if done["status"] != "booked":  # cancelled since: this is a new request, not the old one again
+                    raise BookingError("offer_expired")
                 return done
             appointment_id = self.insert(request_key=request_key, **visit)
             return self.get(appointment_id)
@@ -294,9 +298,10 @@ class Scheduler:
             self.conn.execute("UPDATE appointments SET status = 'cancelled' WHERE id = ?", (appointment_id,))
             return self.get(appointment_id)
 
-    def upcoming(self, customer_id: int) -> list[sqlite3.Row]:
+    def upcoming(self, customer_ids: Sequence[int]) -> list[sqlite3.Row]:
+        marks = ",".join("?" * len(customer_ids))
         return self.conn.execute(
-            "SELECT * FROM appointments WHERE customer_id = ? AND status = 'booked' AND start_min > ?"
+            f"SELECT * FROM appointments WHERE customer_id IN ({marks}) AND status = 'booked' AND start_min > ?"
             " ORDER BY start_min LIMIT 5",
-            (customer_id, to_minutes(self.clock.now())),
+            (*customer_ids, to_minutes(self.clock.now())),
         ).fetchall()

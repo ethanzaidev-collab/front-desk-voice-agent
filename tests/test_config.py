@@ -31,6 +31,7 @@ GOOD = DEFAULT_CONFIG.read_text()
         ('id = "callout"', 'id = "leak_repair"'),
         ("[emergency.gas]", "[emergency.gass]"),
         ("max_turns = 40", "max_turn = 40"),
+        ('on_call_number = "+12025550199"', 'on_call_number = "+12025550198"'),  # the chat texts still give the old one
         ('spoken_name = "Copperwren Plumbing and Heating"', ""),
     ],
 )

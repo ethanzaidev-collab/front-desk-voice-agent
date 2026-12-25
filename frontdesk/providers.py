@@ -8,6 +8,7 @@ Audio is never sent; speech is recognised on this machine or by the phone platfo
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from .llm import Call, ModelError, Reply
@@ -15,6 +16,7 @@ from .llm import Call, ModelError, Reply
 MAX_TOKENS = 1024  # answers are one or two sentences; the rest is room for the model to think
 TIMEOUT = 20.0  # seconds. A caller does not wait longer, a colleague takes over
 OPENING = "(The call has been connected.)"
+_MARK = re.compile("system_note", re.I)
 
 
 class ClaudeModel:
@@ -149,4 +151,8 @@ class OpenAIModel:
 def _words(item: dict[str, Any]) -> str:
     """A caller cannot pass for the system: only the program's own notes are marked as such."""
     text = item["text"].strip() or "(silence)"
-    return f"<system_note>{text}</system_note>" if item["role"] == "notice" else text.replace("system_note", "")
+    if item["role"] == "notice":
+        return f"<system_note>{text}</system_note>"
+    while _MARK.search(text):  # taking one out can leave another: system_system_notenote
+        text = _MARK.sub("", text)
+    return text

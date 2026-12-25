@@ -362,6 +362,17 @@ def test_a_chat_cannot_lock_out_the_customer_on_the_phone(talk, conn, business):
     assert c.session.verified
 
 
+def test_nobody_can_lock_the_chat_for_everybody(talk, conn, business):
+    """What was not a phone number at all used to count as one line. Nine of those, and every visitor was locked out."""
+    guess = use("verify_caller", name="Eve Mallory", phone="none", booking_reference="CWAAAAA")
+    for _ in range(business.limits.max_failed_checks_per_day + 1):
+        talk(Script(guess, "Sorry."), number=None, channel="web_chat").turn("hello")
+    c = talk(Script(use("verify_caller", name="Ines Garrick"), "Your number?"), number=None, channel="web_chat")
+    result = next(e for e in c.turn("It's Ines Garrick") if e["type"] == "tool")["result"]
+    assert result["status"] == "more_needed" and c.session.state == "active"
+    assert conn.execute("SELECT COUNT(*) FROM failed_checks").fetchone()[0] == 0
+
+
 def test_failed_checks_are_not_kept(conn, business, tmp_path):
     """They hold a phone number, so they go with the customer, with a reset, and after a day."""
     lines = [f"{kind}:{seed.MARIA['phone']}" for kind in ("chat", "phone")]

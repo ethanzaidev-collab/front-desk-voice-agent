@@ -7,8 +7,6 @@ import { Replay } from "./Replay";
 import type { BoardTarget, CallEvent, CallHead, CallRecord, DayBoard, Desk, Inbox, Scene } from "./types";
 import { useCall } from "./useCall";
 
-const AFTER_HOURS = 20 * 60 + 40;
-
 async function read<T>(url: string): Promise<T> {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`${url}: ${response.status}`);
@@ -101,7 +99,7 @@ export function App() {
   }
   if (!desk) return null;
 
-  const now = call.scene?.after_hours ? AFTER_HOURS : desk.now;
+  const now = call.scene?.after_hours ? desk.late : desk.now;
   const home = () => {
     leave();
     setRecord(null);

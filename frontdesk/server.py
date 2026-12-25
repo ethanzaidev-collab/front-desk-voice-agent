@@ -16,7 +16,7 @@ import os
 import time
 import wave
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from datetime import date
 from functools import lru_cache
@@ -31,7 +31,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import records, seed
-from .config import ROOT, WEEKDAYS, Business, load_business
+from .config import ROOT, WEEKDAYS, Business, ConfigError, load_business
 from .db import connect
 from .engine import CallRemoved, Conversation
 from .llm import LLM, get_llm
@@ -122,6 +122,13 @@ def inbox(conn, business: Business) -> dict[str, Any]:
     }
 
 
+def unsayable(business: Business, missing: Callable[[str], list[str]]) -> list[str]:
+    """Words of the business file that code has to say. Better to stop at the start than in the middle of a gas leak."""
+    texts = [business.spoken_name, hours_text(business), *(e.script for e in business.emergencies.values())]
+    texts += [*business.streets, *(x.name for x in (*business.areas.values(), *business.services.values()))]
+    return sorted({word for text in texts for word in missing(text)})
+
+
 def load_voice(business: Business):
     """The local speech models, or None when they are not installed or VOICE=off."""
     libraries = ("numpy", "onnxruntime", "sherpa_onnx")  # looked for first: the text demo runs without them
@@ -132,6 +139,10 @@ def load_voice(business: Business):
     if not local.available():
         return None
     ears, mouth = local.LocalEars(), local.LocalMouth(business)
+    if unknown := unsayable(business, mouth.missing):
+        raise ConfigError(
+            f"the voice cannot say {', '.join(unknown)}. Add them to [pronunciations] in the business file"
+        )
     ears.warm_up()
     mouth.warm_up()
     return ears, mouth
@@ -206,6 +217,9 @@ def create_app(
             "voice": voice is not None,
             "today": business.demo_open_at.date().isoformat(),
             "now": business.demo_open_at.hour * 60 + business.demo_open_at.minute,
+            "late": business.demo_closed_at.hour * 60 + business.demo_closed_at.minute,
+            "from": min(opens.hour for opens, _ in business.hours.values()) * 60,
+            "to": max(closes.hour + bool(closes.minute) for _, closes in business.hours.values()) * 60,
             "open_days": sorted(business.hours),
             "hours": hours_text(business),
             "closed": sorted(d.isoformat() for d in business.booking.closed_dates),
@@ -427,13 +441,15 @@ def _phone_routes(app: FastAPI, line: Line, business: Business, open_call, seat,
         await socket.accept()
         started = time.monotonic()
         ends = started + TICKET_SECONDS  # somebody who connects and says nothing does not keep a place
-        inbox: asyncio.Queue[tuple[float, str] | None] = asyncio.Queue(maxsize=200)
+        inbox: asyncio.Queue[tuple[float, dict[str, Any]] | None] = asyncio.Queue(maxsize=200)
 
         async def read() -> None:
             """Messages are stamped as they arrive, also while an answer is being worked out."""
             try:
                 while True:
-                    await inbox.put((time.monotonic(), await socket.receive_text()))
+                    if message := _message(await socket.receive_text()):
+                        call.arrived(message)
+                        await inbox.put((time.monotonic(), message))
             except (WebSocketDisconnect, RuntimeError):
                 await inbox.put(None)
 
@@ -444,9 +460,8 @@ def _phone_routes(app: FastAPI, line: Line, business: Business, open_call, seat,
         reader = asyncio.create_task(read())
         try:
             while item := await asyncio.wait_for(inbox.get(), max(0.0, ends - time.monotonic())):
-                arrived, raw = item
-                message = _message(raw)
-                if message and not await call.message(message, arrived):
+                arrived, message = item
+                if not await call.message(message, arrived):
                     break
                 if call.conversation is not None:
                     ends = started + (business.limits.max_minutes + 1) * 60

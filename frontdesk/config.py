@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import tomllib
 from dataclasses import dataclass
 from datetime import date, datetime, time
@@ -61,7 +62,8 @@ class Technician:
 class Emergency:
     id: str
     label: str
-    script: str
+    script: str  # for calls, which are then put through
+    chat: str  # for the web chat, which cannot be
 
 
 @dataclass(frozen=True)
@@ -190,7 +192,7 @@ def _build(raw: dict[str, Any]) -> Business:
         ),
         fees=_index([Fee(**f) for f in raw["fees"]], "fees"),
         technicians=_index(technicians, "technicians"),
-        emergencies={k: Emergency(k, v["label"], v["script"]) for k, v in raw["emergency"].items()},
+        emergencies={k: Emergency(k, v["label"], v["script"], v["chat"]) for k, v in raw["emergency"].items()},
         demo_open_at=datetime.fromisoformat(raw["demo"]["open_at"]).replace(tzinfo=tz),
         demo_closed_at=datetime.fromisoformat(raw["demo"]["closed_at"]).replace(tzinfo=tz),
         streets=tuple(raw["address"]["streets"]),
@@ -219,3 +221,6 @@ def _check(business: Business) -> None:
     missing = {"gas", "carbon_monoxide", "fire", "flood"} - set(business.emergencies)
     if missing:
         raise ConfigError(f"emergency scripts missing: {sorted(missing)}")
+    for plan in business.emergencies.values():
+        if business.on_call_number[-10:] not in re.sub(r"\D", "", plan.chat):
+            raise ConfigError(f"emergency.{plan.id}: the chat text has to give the on-call number")

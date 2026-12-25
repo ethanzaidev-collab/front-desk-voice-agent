@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import json
+import threading
 import time
 import xml.etree.ElementTree as ET
 from urllib.parse import urlencode
@@ -21,6 +22,7 @@ from starlette.websockets import WebSocketDisconnect
 from frontdesk import engine, seed
 from frontdesk.engine import Conversation
 from frontdesk.identity import normalise_phone
+from frontdesk.llm import Reply
 from frontdesk.offline import OfflineModel
 from frontdesk.server import create_app
 from frontdesk.session import Session
@@ -397,6 +399,28 @@ def test_a_line_does_not_stay_open_for_ever(db_path, business, line, monkeypatch
         with client.websocket_connect("/twilio/relay", headers=RELAY) as ws:
             ws.send_json(setup)
             assert ws.receive_json()["type"] == "text" and ws.receive_json() == {"type": "end"}
+
+
+def test_an_emergency_overtakes_a_slow_answer(db_path, business, line, conn):
+    """The next words arrive while the model is still working on the ones before."""
+    let_go = threading.Event()
+
+    class Slow:
+        name = "slow"
+
+        def reply(self, *_):
+            let_go.wait(20)
+            return Reply("Which day?")
+
+    with TestClient(create_app(db_path, business, Slow(), line=line)) as client:
+        setup = ring(client)
+        with client.websocket_connect("/twilio/relay", headers=RELAY) as ws:
+            ws.send_json(setup)
+            ws.receive_json()
+            ws.send_json(prompt("My boiler is broken"))
+            ws.send_json(prompt("Oh, and I smell gas"))
+            assert ws.receive_json()["token"] == business.emergencies["gas"].script and not let_go.is_set()
+        let_go.set()
 
 
 def test_over_a_real_socket(client, conn):

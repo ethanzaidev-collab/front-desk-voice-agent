@@ -13,6 +13,7 @@ Messages from the client: binary 16-bit audio at 16 kHz, and JSON
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 import time
 from collections.abc import Awaitable, Callable
@@ -22,6 +23,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
+from starlette.websockets import WebSocketDisconnect
 
 from ..engine import CallRemoved, Conversation, Event
 from ..facts import plain
@@ -29,6 +31,8 @@ from . import HEAR_RATE, SAY_RATE, Ears, Mouth
 from .listener import Heard, Listener
 from .recording import Recording
 from .speakable import sentences
+
+log = logging.getLogger(__name__)
 
 # Sounds people make to show they are listening. They do not take the turn.
 _NODDING = {
@@ -101,6 +105,7 @@ class VoiceCall:
         self._speaking = False
         self._answering = False  # an answer is being worked out or said
         self._interruptible = True
+        self._cut_off = False  # the caller stopped the desk with the words they are saying now
         self._answer = 0  # which answer is current; an older one stops talking when this moves on
         self._stopped: asyncio.Future[tuple[int, float]] | None = None
         self._tasks: set[asyncio.Task] = set()
@@ -149,11 +154,14 @@ class VoiceCall:
             self._stopped.set_result((number, min(ms, 1e9) if isinstance(ms, int | float) else 0))
 
     async def close(self, record: bool = True) -> None:
+        self.conversation.give_up()
         for task in list(self._tasks):
             task.cancel()
         self._ear.shutdown(wait=False, cancel_futures=True)
         self._throat.shutdown(wait=False, cancel_futures=True)
-        self._mind.shutdown(wait=True)  # a tool that has started finishes; then the record is closed
+        # A tool that has started finishes; then the record is closed. This holds up every other call, so it has to be
+        # short: an answer of the model is not waited for (see give_up).
+        self._mind.shutdown(wait=True)
         if record:
             with suppress(CallRemoved):
                 self.conversation.hang_up()
@@ -189,6 +197,7 @@ class VoiceCall:
     async def _on(self, heard: Heard) -> None:
         if heard.type == "start":
             self._floor.clear()
+            self._cut_off = False
         if heard.type == "end":
             self._floor.set()
             self._silence_began = time.perf_counter() - (heard.silence_ms + heard.recognised_ms) / 1000
@@ -201,10 +210,15 @@ class VoiceCall:
             await self.send_json({"type": "caption", "text": heard.text})
             if self._speaking and (not only_nodding(heard.text, unfinished=True) or heard.speech_ms > CUTS_IN_AFTER_MS):
                 await self._cut()
+                self._cut_off = True
         elif heard.text and not (self._answering and only_nodding(heard.text)):
+            self.conversation.overheard(heard.text, *heard.others)
             await self._cut()
             await self.send_json({"type": "caption", "text": ""})
             self._spawn(self._respond(self.conversation.turn, heard))
+        elif self._cut_off and not heard.text:
+            await self.send_json({"type": "caption", "text": ""})
+            self._spawn(self._respond(self.conversation.pardon))
         else:
             if heard.text and self._speaking:
                 self._nod = (time.perf_counter(), heard)
@@ -216,7 +230,7 @@ class VoiceCall:
         self._answer += 1
         if not self._speaking:
             return
-        self._speaking = False
+        self._speaking = self._answering = False  # from here on "okay" is an answer again
         self._stopped = asyncio.get_running_loop().create_future()
         await self.send_json({"type": "stop"})
         if self.recording:
@@ -233,6 +247,14 @@ class VoiceCall:
     # --- out ---------------------------------------------------------------------------------------------------
 
     async def _respond(self, step: Callable[..., list[Event]], heard: Heard | None = None) -> None:
+        try:
+            await self._answer_with(step, heard)
+        except Exception as error:
+            gone = isinstance(error, (WebSocketDisconnect, RuntimeError))  # the caller hung up while we were sending
+            log.warning("an answer was lost: %r", error, exc_info=not gone)
+            self._speaking = self._answering = False  # what the caller says next starts a new one
+
+    async def _answer_with(self, step: Callable[..., list[Event]], heard: Heard | None) -> None:
         self._answer += 1
         mine = self._answer
         self._answering = True
@@ -257,7 +279,11 @@ class VoiceCall:
         text = plain(answer["segments"])
         self._sent, self._all_sent, spans = [], False, sentences(text)
         for index, (start, end) in enumerate(spans):
-            audio = await asyncio.get_running_loop().run_in_executor(self._throat, self.mouth.say, text[start:end])
+            try:
+                audio = await asyncio.get_running_loop().run_in_executor(self._throat, self.mouth.say, text[start:end])
+            except Exception:  # better a sentence short than no word of a safety text at all
+                log.exception("a sentence could not be spoken")
+                audio = np.zeros(SAY_RATE // 10, np.float32)
             if index == 0 and self._interruptible:
                 await self._floor.wait()  # never start over somebody who is talking
             if mine != self._answer and self._interruptible:

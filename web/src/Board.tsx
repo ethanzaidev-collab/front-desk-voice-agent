@@ -1,11 +1,6 @@
 import { addDays, capital, clock, dayNumber, longDay, phone, shortDay, weekday } from "./format";
 import type { BoardTarget, DayBoard, Desk, Inbox } from "./types";
 
-const FROM = 8 * 60;
-const TO = 18 * 60;
-const HOURS = Array.from({ length: (TO - FROM) / 60 }, (_, i) => FROM + i * 60);
-const share = (minutes: number) => `${(minutes / (TO - FROM)) * 100}%`;
-const at = (minutes: number) => share(minutes - FROM);
 const KEYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 
 interface Props {
@@ -19,6 +14,10 @@ interface Props {
 }
 
 export function Board({ desk, board, day, now, callId, offers, onDay }: Props) {
+  const { from: FROM, to: TO } = desk;
+  const hours = Array.from({ length: (TO - FROM) / 60 }, (_, i) => FROM + i * 60);
+  const share = (minutes: number) => `${(minutes / (TO - FROM)) * 100}%`;
+  const at = (minutes: number) => share(minutes - FROM);
   const outside = day < desk.today || day > addDays(desk.today, 9);
   const days = Array.from({ length: 10 }, (_, i) => addDays(outside ? day : desk.today, i));
   const isOpen = (d: string) => desk.open_days.includes(KEYS[weekday(d)]) && !desk.closed.includes(d);
@@ -42,7 +41,7 @@ export function Board({ desk, board, day, now, callId, offers, onDay }: Props) {
 
       <div className="grid" key={board?.date} role="group" aria-label={`Visits on ${longDay(day)}`} tabIndex={0}>
         <div className="scale" aria-hidden="true">
-          {HOURS.map((h) => (
+          {hours.map((h) => (
             <span key={h} style={{ left: at(h) }}>
               {clock(h)}
             </span>

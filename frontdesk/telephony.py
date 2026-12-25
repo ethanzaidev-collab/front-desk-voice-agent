@@ -157,6 +157,12 @@ class RelayCall:
         self.said, self.said_at = "", 0.0
         self.interrupted: str | None = None
 
+    def arrived(self, message: dict[str, Any]) -> None:
+        """Called at once, also while an earlier message is still being answered: an emergency does not queue."""
+        words = message.get("voicePrompt") if message.get("type") == "prompt" and message.get("last", True) else None
+        if self.conversation and isinstance(words, str):
+            self.conversation.overheard(words)
+
     async def message(self, message: dict[str, Any], arrived: float) -> bool:
         """Handle one message from Twilio, and when it arrived. False when the conversation is over."""
         kind = message.get("type")

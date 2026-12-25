@@ -194,9 +194,9 @@ export function useCall(onChange: () => void) {
     setMicrophone("asking");
     try {
       await line.useMicrophone();
-      setMicrophone("on");
+      if (sound.current === line) setMicrophone("on");
     } catch {
-      setMicrophone("refused");
+      if (sound.current === line) setMicrophone("refused");
     }
   }, []);
   const mute = useCallback(() => {

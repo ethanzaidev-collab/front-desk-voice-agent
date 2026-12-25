@@ -22,6 +22,8 @@ from .facts import Fact
 from .session import Session
 from .times import say_day, say_money, say_time, to_local, to_minutes
 
+UNSORTED = "The AI model was not available. These are the caller's own words."
+
 
 @dataclass(frozen=True)
 class ToolSpec:
@@ -370,7 +372,10 @@ class Desk:
     ) -> Outcome:
         fact = self._agreed_slot(slot, None)
         if row_id := fact.data.get("booked"):  # said yes twice: one booking, same answer
-            return Outcome(self._booked(self.scheduler.get(row_id), "booked"))
+            row = self.scheduler.get(row_id)
+            if row["status"] != "booked":  # and cancelled since, so it has to be looked up again
+                raise BookingError("offer_expired")
+            return Outcome(self._booked(row, "booked"))
         opening, area_id, customer = fact.data["opening"], fact.data["area"], None
         if self.session.verified:
             customer = self.conn.execute("SELECT * FROM customers WHERE id = ?", (self.session.customer_id,)).fetchone()
@@ -392,19 +397,24 @@ class Desk:
             return door
         if customer_id is None:
             customer_id = self._contact(_capitals(name.strip()), number, area_id, door)
-        row = self.scheduler.book(
-            request_key=f"{self.session.call_id}:{slot}",
-            customer_id=customer_id,
-            service_id=fact.data["service"],
-            area_id=area_id,
-            address=door,
-            technician_id=opening.technician_id,
-            start=opening.start,
-            problem=problem.strip(),
-            call_id=self.session.call_id,
-        )
+        try:
+            row = self.scheduler.book(
+                request_key=f"{self.session.call_id}:{slot}",
+                customer_id=customer_id,
+                service_id=fact.data["service"],
+                area_id=area_id,
+                address=door,
+                technician_id=opening.technician_id,
+                start=opening.start,
+                problem=problem.strip(),
+                call_id=self.session.call_id,
+            )
+        except BookingError:
+            self._drop_contact(customer_id)
+            raise
         fact.data["booked"] = row["id"]
         self.session.done.add("book")
+        self.session.called_off = False
         self._note("Booked", row)
         self.session.details.append(("Reference", row["reference"]))
         return Outcome(self._booked(row, "booked"))
@@ -420,7 +430,7 @@ class Desk:
             return known.text
         found = address.resolve(given, self.business.streets)
         if self.session.channel == "web_chat":
-            return found.text or given
+            return found.text if _letters(found.text) == _letters(given) else given
         if found.problem:
             self.session.unclear_addresses += 1
             tired = self.session.unclear_addresses >= self.business.limits.max_unclear_addresses
@@ -456,6 +466,15 @@ class Desk:
                 (name, phone, area_id, address, f"call:{self.session.call_id}", to_minutes(self.session.clock.now())),
             ).lastrowid
 
+    def _drop_contact(self, customer_id: int) -> None:
+        """A record made for this call that ended up without a visit would be somebody's address, kept for nothing."""
+        with write(self.conn):
+            self.conn.execute(
+                "DELETE FROM customers WHERE id = ? AND source = ?"
+                " AND NOT EXISTS (SELECT 1 FROM appointments WHERE customer_id = customers.id)",
+                (customer_id, f"call:{self.session.call_id}"),
+            )
+
     # --- existing visits ---------------------------------------------------------------------------------------
 
     def _verify_caller(self, name: str, phone: str | None = None, booking_reference: str | None = None) -> Outcome:
@@ -464,24 +483,26 @@ class Desk:
         limit = self.business.limits.max_failed_verifications
         # Kept apart, so that somebody in the web chat cannot lock out the real customer on the phone.
         number = self.session.caller_number or identity.normalise_phone(phone)
-        line = f"{'phone' if self.session.caller_number else 'chat'}:{number}"
-        if self.session.failed_verifications < limit and not self._guessed_too_often(line):
+        # What is no number at all is not counted: it would be one line for everybody, and one person could block it.
+        line = number and f"{'phone' if self.session.caller_number else 'chat'}:{number}"
+        if self.session.failed_verifications < limit and not (line and self._guessed_too_often(line)):
             if not self.session.caller_number and not (phone and booking_reference):
                 return Outcome({"status": "more_needed", "needed": ["phone", "booking_reference"]})
-            customer_id = identity.find_customer(
+            found = identity.find_customers(
                 self.conn,
                 name=name,
                 caller_number=self.session.caller_number,
                 phone=phone,
                 reference=booking_reference,
             )
-            if customer_id is not None:
-                self.session.customer_id = customer_id
+            if found:
+                self.session.customer_ids = tuple(found)
                 self.session.done.add("verify")
                 return Outcome({"status": "verified"})
             self.session.failed_verifications += 1
-            with write(self.conn):
-                self.conn.execute("INSERT INTO failed_checks (line, at) VALUES (?, ?)", (line, self._now()))
+            if line:
+                with write(self.conn):
+                    self.conn.execute("INSERT INTO failed_checks (line, at) VALUES (?, ?)", (line, self._now()))
             if self.session.failed_verifications < limit:
                 return Outcome({"status": "not_verified"})
         return Outcome({"status": "locked"}, "transfer" if self._open() else None, "identity")
@@ -509,23 +530,24 @@ class Desk:
         if fact is None or not self.session.verified:
             raise BookingError("not_found")
         row = self.scheduler.get(fact.data["id"])
-        if row is None or row["customer_id"] != self.session.customer_id:
+        if row is None or row["customer_id"] not in self.session.customer_ids:
             raise BookingError("not_found")
         return row
 
     def _list_appointments(self) -> Outcome:
         if not self.session.verified:
             return Outcome({"status": "not_verified"})
-        rows = self.scheduler.upcoming(self.session.customer_id)
+        rows = self.scheduler.upcoming(self.session.customer_ids)
         return Outcome({"status": "ok", "appointments": [self._appointment(row) for row in rows]})
 
     def _reschedule_appointment(self, appointment: str, slot: str) -> Outcome:
         row = self._own_appointment(appointment)
         opening = self._agreed_slot(slot, row["id"]).data["opening"]
         moved = self.scheduler.reschedule(
-            row["id"], self.session.customer_id, opening.technician_id, opening.start, self.session.call_id
+            row["id"], row["customer_id"], opening.technician_id, opening.start, self.session.call_id
         )
         self.session.done.add("move")
+        self.session.called_off = False
         self._note("Moved from", row)
         self._note("Moved to", moved)
         return Outcome(self._booked(moved, "moved"))
@@ -534,8 +556,9 @@ class Desk:
         row = self._own_appointment(appointment)
         if not self._heard(self.session.facts.facts[appointment]):
             raise BookingError("not_read_back_yet")
-        self.scheduler.cancel(row["id"], self.session.customer_id)
+        self.scheduler.cancel(row["id"], row["customer_id"])
         self.session.done.add("cancel")
+        self.session.called_off = True
         self._note("Cancelled", row)
         return Outcome({"status": "cancelled"})
 
@@ -564,6 +587,23 @@ class Desk:
             self.session.details.append(("Message from", name.strip()))
         return Outcome({"status": "recorded"})
 
+    def leave_words(self, words: str) -> bool:
+        """The model is not answering and the office is closed: what the caller says is kept as it is."""
+        number = self.session.caller_number or next(filter(None, map(identity.normalise_phone, _numbers(words))), "")
+        with write(self.conn):
+            left = self.conn.execute(
+                "SELECT COUNT(*) FROM messages WHERE call_id = ?", (self.session.call_id,)
+            ).fetchone()[0]
+            if left >= self.business.limits.max_messages:
+                return False
+            self.conn.execute(
+                "INSERT INTO messages (call_id, name, body, phone, warning, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (self.session.call_id, "Caller, see below", words, number, UNSORTED, self._now()),
+            )
+        self.session.done.add("message")
+        self.session.details.append(("Message", "Kept in the caller's own words"))
+        return True
+
     def _transfer_to_human(self, reason: str) -> Outcome:
         if not self._open():
             return Outcome({"status": "office_closed", "next": "take a message for a callback"})
@@ -574,6 +614,14 @@ class Desk:
 
     def _end_call(self) -> Outcome:
         return Outcome({"status": "ended"}, "end")
+
+
+def _numbers(text: str) -> list[str]:
+    return re.findall(r"\+?\d[\d ().-]{7,}\d", text)
+
+
+def _letters(text: str) -> str:
+    return "".join(c for c in text.casefold() if c.isalnum())
 
 
 def _capitals(name: str) -> str:

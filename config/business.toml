@@ -204,12 +204,16 @@ hours = ["08:00", "17:00"]
 [emergency.gas]
 label = "Possible gas leak"
 script = "That could be a gas leak, so please stop and listen. Leave the building right now, on foot, and take everyone with you. Don't touch any switches, don't light anything, and don't use your phone inside. Once you are well away from the building, call 911. I have sent an urgent alert to our on-call technician. If you are already outside, stay on the line and I will connect you."
+chat = "That could be a gas leak. Leave the building right now, on foot, and take everyone with you. Don't touch any switches, don't light anything, and don't use your phone inside. Once you are well away from the building, call 911. Then call our on-call technician on (202) 555-0199. I have sent them an urgent alert, but I can't put you through from this chat."
 [emergency.carbon_monoxide]
 label = "Possible carbon monoxide"
 script = "That could be carbon monoxide, so please stop and listen. Go outside to fresh air right now and take everyone with you. Don't look for the source. Once you are outside, call 911. I have sent an urgent alert to our on-call technician. If you are already outside, stay on the line and I will connect you."
+chat = "That could be carbon monoxide. Go outside to fresh air right now and take everyone with you. Don't look for the source. Once you are outside, call 911. Then call our on-call technician on (202) 555-0199. I have sent them an urgent alert, but I can't put you through from this chat."
 [emergency.fire]
 label = "Fire, smoke or sparks"
 script = "If there is fire, smoke or sparks, leave the building right now and take everyone with you. Once you are outside, call 911. I have sent an urgent alert to our on-call technician. If you are already outside, stay on the line and I will connect you."
+chat = "If there is fire, smoke or sparks, leave the building right now and take everyone with you. Once you are outside, call 911. Then call our on-call technician on (202) 555-0199. I have sent them an urgent alert, but I can't put you through from this chat."
 [emergency.flood]
 label = "Burst pipe or flooding"
 script = "That sounds urgent. If you can reach it safely, turn off your main water valve. Stay away from water that is near outlets or electrical equipment. I have sent an urgent alert to our on-call technician, and I'm connecting you now."
+chat = "That sounds urgent. If you can reach it safely, turn off your main water valve. Stay away from water that is near outlets or electrical equipment. Please call our on-call technician on (202) 555-0199. I have sent them an urgent alert, but I can't put you through from this chat."

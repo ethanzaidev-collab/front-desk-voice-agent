@@ -9,15 +9,17 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
+import threading
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import timedelta
 from typing import Any
 
 from . import emergency, facts
 from .config import Business
 from .db import write
-from .llm import LLM, ModelError
+from .llm import LLM, ModelError, Reply
 from .prompts import system_prompt
 from .session import Session
 from .times import to_minutes
@@ -30,7 +32,12 @@ TRANSFER = "I'm connecting you with a colleague now. Please stay on the line."
 CANNOT_ANSWER_OPEN = (
     "I'm not able to answer that reliably, so I'm connecting you with a colleague. Please stay on the line."
 )
-CANNOT_ANSWER_CLOSED = "I'm not able to answer that reliably. If you tell me your full name and your question, I'll pass it on to the office."
+CANNOT_ANSWER_CLOSED = (
+    "I'm not able to answer that reliably. If you tell me your full name, your phone number and your question, I'll pass "
+    "it on to the office."
+)
+WORDS_KEPT = "Thank you. I've passed that on to the office, word for word, and someone will call you back. Goodbye."
+PARDON = "Sorry, I didn't catch that. Please say it again."
 LIMIT_OPEN = "This has taken a while, so I'm connecting you with a colleague. Please stay on the line."
 LIMIT_CLOSED = "I have to end this conversation here. Please contact us again during opening hours. Goodbye."
 
@@ -57,6 +64,10 @@ class Conversation:
         self.unsayable = unsayable  # words of a sentence the voice does not know
         self.recorded = recorded  # the audio is kept, so the greeting has to say so
         self.removed = False  # the customer had their data deleted during the call
+        self._urgent = threading.Event()  # an emergency was heard while an earlier turn is still being worked out
+        self._gone = False
+        self._model = ThreadPoolExecutor(1)
+        self._asked_for_words = False  # the model failed at night, and the caller was asked to say what it is about
         self._events: list[Event] = []
         self._playing: list[dict[str, Any]] | None = None
 
@@ -94,15 +105,16 @@ class Conversation:
         s = self.session
         if s.state != "active":
             return [{"type": "status", "state": s.state}]
-        said = " ".join(emergency.normalise(text).split())[: self.business.limits.max_message_chars]
+        everything = " ".join(emergency.normalise(text).split())
+        said = everything[: self.business.limits.max_message_chars]
         if not said:
             return []
-        self.played(0)  # a channel that confirms playback has done so by now; the rest was not heard
+        missed = self.played(0)  # a channel that confirms playback has done so by now; the rest was not heard
         s.turn += 1
         self._emit("caller", text=said)
         s.history.append({"role": "caller", "text": said})
 
-        heard = (said, *also_heard)
+        heard = (everything, *also_heard)  # also what is too long for the model
         kinds = [emergency.detect(text) or (s.turn == 1 and emergency.shouted(text)) for text in heard]
         if kind := next(filter(None, kinds), None):  # before any limit: nobody runs out of turns with a gas leak
             self._emergency(kind, "keywords", said)
@@ -110,7 +122,28 @@ class Conversation:
             self._stop(LIMIT_OPEN, LIMIT_CLOSED)
         else:
             self._answer(said)
-        return self._flush()
+        return missed + self._flush()
+
+    def overheard(self, *texts: str) -> None:
+        """The channel calls this the moment words are known, from any thread, and then queues them as a turn.
+
+        Turns come one after the other, and a model can take many seconds. An emergency does not wait for that: the
+        answer that is being worked out is given up, and the next turn begins at once.
+        """
+        if any(map(emergency.detect, texts)):
+            self._urgent.set()
+
+    def give_up(self) -> None:
+        """The caller is gone: nobody needs the answer that is being worked out, or the next one."""
+        self._gone = True
+
+    def pardon(self) -> list[Event]:
+        """The caller cut in, but no words could be made out. Without this both sides would wait for the other."""
+        if self.session.state != "active":
+            return []
+        missed = self.played(0)
+        self._speak(PARDON, "system")
+        return missed + self._flush()
 
     def played(self, upto: int | None = None) -> list[Event]:
         """The channel reports how much of the last answer the caller heard, in characters. None means all of it.
@@ -166,18 +199,19 @@ class Conversation:
     def _answer(self, said: str) -> None:
         system, held_back = system_prompt(self.business, self.session), 0
         for _ in range(self.business.limits.max_model_steps):
-            try:
-                reply = self.llm.reply(system, self.session.history, self.desk.specs)
-            except ModelError as error:
-                log.warning("model failed: %s", error)
+            reply = self._ask(system)
+            if self._urgent.is_set() or self._gone:
+                return  # the turn that is waiting is an emergency, or nobody is there any more
+            if reply is None:
                 self._emit("model_error")
                 break
             if reply.calls:
                 if self._use_tools(reply.calls, said, reply.raw):
                     return
                 continue
+            done = self.session.done - ({"book", "move"} if self.session.called_off else set())
             problems = (
-                facts.check(reply.text, self.session.facts, done=self.session.done, verified=self.session.verified)
+                facts.check(reply.text, self.session.facts, done=done, verified=self.session.verified)
                 if reply.text.strip()
                 else [facts.Violation("malformed_placeholder", "(nothing)")]
             )
@@ -185,6 +219,7 @@ class Conversation:
                 words = facts.plain(facts.segments(reply.text, self.session.facts))
                 problems = [facts.Violation("unspeakable", word) for word in self.unsayable(words)]
             if not problems:
+                self._asked_for_words = False
                 self._speak(reply.text.strip(), "model")
                 return
             self._emit("blocked", text=reply.text, reasons=[{"code": p.code, "detail": p.detail} for p in problems])
@@ -193,7 +228,23 @@ class Conversation:
                 break
             self.session.history.append({"role": "agent", "text": reply.text, "calls": []})
             self.session.history.append({"role": "notice", "text": facts.explain(problems)})
-        self._fallback()
+        self._fallback(said)
+
+    def _ask(self, system: str) -> Reply | None:
+        """The model's next step, or None if it failed or an emergency came in while it was thinking."""
+        if self._urgent.is_set() or self._gone:
+            return None
+        asked = self._model.submit(self.llm.reply, system, list(self.session.history), self.desk.specs)
+        while not wait([asked], timeout=0.05).done:
+            if self._urgent.is_set() or self._gone:
+                return None
+        try:
+            return asked.result()
+        except ModelError as error:
+            log.warning("model failed: %s", error)
+        except Exception:  # whatever it is, a caller is waiting for an answer
+            log.exception("model failed in a way nobody expected")
+        return None
 
     def _use_tools(self, calls: list, said: str, raw: Any = None) -> bool:
         """Run the calls. True when code has taken over and the model's turn is finished."""
@@ -229,10 +280,14 @@ class Conversation:
             self._close("ended")
         return True
 
-    def _fallback(self) -> None:
+    def _fallback(self, said: str) -> None:
         if self.business.is_open(self.session.clock.now()):
             self._transfer(CANNOT_ANSWER_OPEN, "cannot_help")
+        elif self._asked_for_words and len(said.split()) > 2 and self.desk.leave_words(said):
+            self._speak(WORDS_KEPT, "system")
+            self._close("ended")
         else:
+            self._asked_for_words = True
             self._speak(CANNOT_ANSWER_CLOSED, "system")
 
     def _stop(self, when_open: str, when_closed: str) -> None:
@@ -244,6 +299,8 @@ class Conversation:
 
     def _transfer(self, words: str, reason: str) -> None:
         self.session.done.add("transfer")
+        if self.session.channel == "web_chat":
+            words = words.replace("stay on the line", "keep this chat open")
         self._speak(words, "system")
         self._emit("transfer", reason=reason, to="office")
         self._close("transferred")
@@ -260,7 +317,7 @@ class Conversation:
             )
         s.details.append(("Urgent ticket", plan.label))
         self._emit("emergency", kind=kind, label=plan.label, source=source)
-        self._speak(plan.script, "system", interruptible=False)
+        self._speak(plan.chat if s.channel == "web_chat" else plan.script, "system", interruptible=False)
         self._emit("transfer", reason="emergency", to="on_call")
         self._close("transferred")
 

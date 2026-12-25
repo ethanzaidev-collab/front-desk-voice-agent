@@ -15,7 +15,7 @@ An AI front desk that talks. It books, moves and cancels visits for a small serv
 - **Facts are checked before they are spoken.** The model writes a placeholder such as `{S1}`, and code puts in the time. A sentence with a time, date, price or number of its own, or with a claim that something was done when it was not, is held back. The model gets one more try, then a person takes over.
 - **Addresses are matched by sound and read back.** Speech recognition writes "14 cattle lane"; the desk knows the streets of its area, asks "That's 14 Kettle Lane. Is that right?", and books only after a yes.
 - **Identity is checked in code.** On a call: the caller's number and their full name. In web chat: phone number, name and booking reference. A failed check never says which part was wrong. After three failures the caller goes to a person, and after nine in a day the number is locked, however often somebody calls again.
-- **Two ways to notice an emergency, and either is enough.** Keyword rules look at every caller turn first, and the model can raise the alarm for what they miss. From there on code takes over: a fixed text that cannot be interrupted, an urgent ticket, and the call goes to the on-call technician.
+- **Two ways to notice an emergency, and either is enough.** Keyword rules look at every caller turn first, and the model can raise the alarm for what they miss. From there on code takes over: a fixed text that cannot be interrupted, an urgent ticket, and the call goes to the on-call technician. An answer the model is still working on is given up for it.
 - **Every call can be replayed** with sound, transcript, tool calls and timings on one timeline. One command removes everything about a customer, including recordings.
 
 ## Run it
@@ -146,6 +146,7 @@ They use a scripted stand-in for the model and need no key and no speech models.
 
 ## Known limits
 
+- A web chat cannot be put through. In an emergency it gives the safety text and the technician's number.
 - There is no sign-in. The office screen shows customer names and plays recordings, so the server listens on this machine only.
 - A caller's number can be faked on a real phone line. Number and name together are a modest check, not proof.
 - The speech numbers come from synthetic voices, which are clearer than people. Accents, bad lines and noisy rooms will do worse.

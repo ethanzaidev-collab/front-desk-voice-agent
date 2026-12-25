@@ -8,6 +8,7 @@ import inspect
 import json
 import re
 import threading
+import time
 import wave
 from concurrent.futures import ThreadPoolExecutor
 
@@ -17,8 +18,10 @@ import pytest
 from frontdesk import engine, seed
 from frontdesk.engine import Conversation
 from frontdesk.facts import plain
+from frontdesk.llm import Reply
 from frontdesk.offline import OfflineModel
 from frontdesk.records import path_of
+from frontdesk.server import unsayable
 from frontdesk.session import Session
 from frontdesk.times import say_day, say_money, say_time
 from frontdesk.voice import HEAR_RATE, SAY_RATE, local
@@ -615,3 +618,122 @@ def test_the_two_recognisers_share_the_work():
     assert finish(1, ["", "Okay"], "")[1] == "Okay"  # a second push, because nothing was heard
     assert finish(3, ["I am in Mill", "I am in Millrace"], "I am in Millrace.")[0] == "I am in Millrace"
     assert finish(1, ["Quarry Hill"], "Quarry Hills.")[0] == "Quarry Hill"
+
+
+# --- found in review -------------------------------------------------------------------------------------------------
+
+
+class Revised(FakeEars):
+    """The live caption says one thing, the final text another."""
+
+    def __init__(self, *pairs):
+        super().__init__()
+        self.pairs = list(pairs)
+
+    def listen(self):
+        live, final = self.pairs.pop(0)
+
+        class Transcript:
+            pieces = 0
+
+            def feed(self, audio):
+                self.pieces += 1
+                return live if self.pieces > 2 else ""
+
+            def finish(self, audio):
+                return [final]
+
+        return Transcript()
+
+
+async def cut_in(call, client):
+    client.plays = False
+    await speak(call)
+    await rest(call)
+    await speak(call, ms=900, silence=0)
+    assert "stop" in client.types()
+    await call.message({"type": "stopped", "id": client.speech[-1]["id"], "ms": 500})
+    await speak(call, ms=100, silence=1500)
+    await rest(call)
+
+
+@pytest.mark.parametrize("final", ["Okay.", "Yeah."])
+def test_okay_is_an_answer_once_the_desk_has_stopped(ring, final):
+    """It used to be taken for a sign of listening to a desk that was silent. Then both waited for each other."""
+    model = Script("Which day suits you?", "Go on.")
+    _, client = ring(cut_in, Revised(("a", "Leak in Millrace"), ("wait what", final)), model)
+    assert [e["text"] for e in client.events("caller")] == ["Leak in Millrace", final]
+
+
+def test_the_desk_asks_when_it_was_cut_off_and_understood_nothing(ring):
+    _, client = ring(cut_in, Revised(("a", "Leak in Millrace"), ("wait what", "")), Script("Which day suits you?"))
+    assert plain(client.events("agent")[-1]["segments"]) == engine.PARDON
+    assert len(client.events("caller")) == 1
+
+
+class Thinking:
+    """A model that takes far too long."""
+
+    name = "slow"
+
+    def __init__(self):
+        self.go = threading.Event()
+
+    def reply(self, *_):
+        self.go.wait(20)
+        return Reply("Which day suits you?")
+
+
+def test_an_emergency_does_not_wait_for_the_model(ring, business):
+    model = Thinking()
+
+    async def scenario(call, client):
+        await speak(call)
+        await speak(call)
+        for _ in range(100):
+            await asyncio.sleep(0.02)
+            if client.events("status"):
+                break
+        assert not model.go.is_set() and client.events("emergency")[0]["kind"] == "gas"
+        await rest(call)
+        model.go.set()
+
+    _, client = ring(scenario, FakeEars("my boiler is broken", "I smell gas"), model)
+    assert plain(client.events("agent")[-1]["segments"]) == business.emergencies["gas"].script
+
+
+def test_hanging_up_does_not_wait_for_the_model(ring):
+    """The wait would stop every other call on the server."""
+    model = Thinking()
+
+    async def scenario(call, client):
+        await speak(call)
+        await asyncio.sleep(0.1)
+        began = time.perf_counter()
+        await call.close()
+        assert time.perf_counter() - began < 1
+        model.go.set()
+
+    ring(scenario, FakeEars("my boiler is broken"), model)
+
+
+def test_a_sentence_the_voice_fails_at_does_not_silence_the_rest(ring, business):
+    class Hoarse(FakeMouth):
+        def say(self, text, voice="desk"):
+            if "switches" in text:
+                raise RuntimeError("no sound")
+            return super().say(text, voice)
+
+    mouth = Hoarse()
+
+    async def scenario(call, client):
+        await speak(call)
+        await rest(call)
+
+    ring(scenario, FakeEars("I smell gas"), mouth=mouth)
+    assert any("call 911" in text for text in mouth.said)
+
+
+def test_a_business_file_with_words_the_voice_cannot_say_is_refused(business):
+    voice = FakeMouth(unknown=["Kettle", "alert"])
+    assert unsayable(business, voice.missing) == ["Kettle", "alert"] and not unsayable(business, FakeMouth().missing)

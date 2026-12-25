@@ -55,6 +55,8 @@ def same_name(said: str, on_file: str) -> bool:
 def normalise_phone(raw: str | None) -> str | None:
     """A US number as +1 and ten digits, or None if it is not one."""
     digits = re.sub(r"\D", "", raw or "")
+    if (raw or "").lstrip().startswith("+") and not digits.startswith("1"):
+        return None  # +65 9123 4567 has ten digits as well, but it is a number in Singapore
     if len(digits) == 11 and digits[0] == "1":
         digits = digits[1:]
     return f"+1{digits}" if len(digits) == 10 and digits[0] not in "01" else None
@@ -64,22 +66,24 @@ def normalise_reference(raw: str | None) -> str:
     return re.sub(r"[^A-Z0-9]", "", (raw or "").upper())
 
 
-def find_customer(
+def find_customers(
     conn: sqlite3.Connection, *, name: str, caller_number: str | None, phone: str | None, reference: str | None
-) -> int | None:
-    """The customer this caller has proved to be, or None.
+) -> list[int]:
+    """The customer this caller has proved to be: all records under that name and number, or none.
 
-    caller_number comes from the phone line. phone is only what somebody typed or said, so it needs a reference.
+    There can be several, because somebody who books without being verified gets a record of their own. caller_number
+    comes from the phone line. phone is only what somebody typed or said, so it needs a reference, and then it opens
+    nothing but the record with that reference: anybody can book in a chat under somebody else's name and number.
     """
     if caller_number:
         rows = conn.execute("SELECT id, name FROM customers WHERE phone = ? ORDER BY id", (caller_number,))
     else:
         number = normalise_phone(phone)
         if not number or not reference:
-            return None
+            return []
         rows = conn.execute(
             "SELECT DISTINCT c.id, c.name FROM customers c JOIN appointments a ON a.customer_id = c.id"
             " WHERE c.phone = ? AND a.reference = ? ORDER BY c.id",
             (number, normalise_reference(reference)),
         )
-    return next((row["id"] for row in rows.fetchall() if same_name(name, row["name"])), None)
+    return [row["id"] for row in rows.fetchall() if same_name(name, row["name"])]

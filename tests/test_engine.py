@@ -8,6 +8,8 @@ from datetime import timedelta
 import pytest
 
 from frontdesk import engine, seed
+from frontdesk.booking import BookingError
+from frontdesk.engine import CANNOT_ANSWER_CLOSED, WORDS_KEPT
 from frontdesk.llm import Call, ModelError, Reply
 from frontdesk.offline import OfflineModel
 from frontdesk.scenes import SCENES, SlipOnce
@@ -329,3 +331,146 @@ def test_the_stand_in_asks_about_an_area_that_only_sounds_right(talk):
     c.turn("My tap is leaking")
     c.turn("mill rise")
     assert "Which area" in spoken(c.turn("no")) and c.session.state == "active"
+
+
+# --- found in review -------------------------------------------------------------------------------------------------
+
+BOOKING = {"name": "Tom Bramley", "problem": "tap", "street_address": "14 Kettle Lane"}
+
+
+def booked_and_cancelled(talk, *then):
+    find = use("find_slots", service="leak_repair", area="Millrace")
+    book, agreed = (use("book_slot", slot="S1", **{**BOOKING, "street_address": a}) for a in ("14 Kettle Lane", "L1"))
+    check, cancel = use("verify_caller", name="Tom Bramley"), use("cancel_appointment", appointment="A1")
+    model = Script(find, "I have {S1}.", book, "Is it {L1}?", agreed, "You're booked for {A1}.", check, cancel, "That is cancelled.", *then)  # fmt: skip
+    c = talk(model)
+    for said in ("a leak in Millrace", "the first", "yes", "cancel it"):
+        c.turn(said)
+    return c
+
+
+def test_a_cancelled_visit_is_not_booked_by_asking_for_it_again(talk):
+    """The same time used to be answered with the cancelled visit and the word "booked"."""
+    c = booked_and_cancelled(talk)
+    assert c.desk.run("book_slot", {"slot": "S1", **BOOKING, "street_address": "L1"}).result == {
+        "status": "offer_expired"
+    }
+    visit = {"customer_id": 1, "service_id": "leak_repair", "area_id": "millrace", "address": "x", "technician_id": "x"}
+    with pytest.raises(BookingError, match="offer_expired"):
+        c.desk.scheduler.book(request_key=f"{c.session.call_id}:S1", start=0, **visit)
+
+
+def test_after_a_cancellation_nothing_is_called_booked(talk):
+    c = booked_and_cancelled(talk, "You're booked for {A1}.", "I'll look again.")
+    events = c.turn("no, book it after all")
+    assert "blocked" in kinds(events) and spoken(events) == "I'll look again."
+
+
+def test_a_visit_booked_without_a_check_is_found_later(talk, conn):
+    """An existing customer who just books gets a record of their own. The next time they call, both are theirs."""
+    find, number = use("find_slots", service="leak_repair", area="Old Town"), seed.MARIA["phone"]
+    book = {**BOOKING, "name": "Maria Kestrel", "street_address": "27 Lantern Hill"}
+    c = talk(Script(find, "I have {S1}.", use("book_slot", slot="S1", **book), "Is it {L1}?", use("book_slot", slot="S1", **{**book, "street_address": "L1"}), "Booked."), number=number)  # fmt: skip
+    for said in ("a leak", "the first", "yes"):
+        c.turn(said)
+    check, look = use("verify_caller", name="Maria Kestrel"), use("list_appointments")
+    c = talk(Script(check, look, "I see {A1} and {A2}. Which one?", use("cancel_appointment", appointment="A1"), "That is cancelled."), number=number)  # fmt: skip
+    c.turn("which visits do I have?")
+    assert [f.parts["service"] for f in c.session.facts.facts.values() if f.kind == "appointment"] == [
+        "leak repair",
+        "heating tune-up",
+    ]
+    c.turn("cancel the first")
+    assert conn.execute("SELECT status FROM appointments ORDER BY id DESC LIMIT 1").fetchone()[0] == "cancelled"
+
+
+def test_a_chat_opens_only_the_record_with_the_reference(talk, conn):
+    """Anybody can book in a chat under Maria's name and number. That must not open Maria's own visits."""
+    find, chat = use("find_slots", service="leak_repair", area="Old Town"), {"number": None, "channel": "web_chat"}
+    c = talk(Script(find, "I have {S1}.", use("book_slot", slot="S1", **{**BOOKING, "name": "Maria Kestrel"}, phone=seed.MARIA["phone"]), "Booked."), **chat)  # fmt: skip
+    c.turn("a leak")
+    c.turn("the first")
+    reference = conn.execute("SELECT reference FROM appointments ORDER BY id DESC LIMIT 1").fetchone()[0]
+    check = use("verify_caller", name="Maria Kestrel", phone=seed.MARIA["phone"], booking_reference=reference)
+    c = talk(Script(check, use("list_appointments"), "One moment."), **chat)
+    c.turn("it's Maria")
+    assert [f.parts["service"] for f in c.session.facts.facts.values() if f.kind == "appointment"] == ["leak repair"]
+
+
+@pytest.mark.parametrize(
+    ("typed", "stored"),
+    [
+        ("14 Mulberry Road", "14 Mulberry Road"),
+        ("14 kettle lane", "14 Kettle Lane"),
+        ("8 Harbour Street", "8 Harbour Street"),
+    ],
+)
+def test_a_typed_address_is_not_corrected(talk, conn, typed, stored):
+    find = use("find_slots", service="leak_repair", area="Old Town")
+    book = use("book_slot", slot="S1", **{**BOOKING, "street_address": typed}, phone="202 555 0163")
+    c = talk(Script(find, "I have {S1}.", book, "Done."), number=None, channel="web_chat")
+    c.turn("a leak")
+    c.turn("the first")
+    assert conn.execute("SELECT address FROM appointments ORDER BY id DESC LIMIT 1").fetchone()[0] == stored
+
+
+def test_a_booking_that_fails_leaves_no_record_of_the_caller(talk, conn):
+    find = use("find_slots", service="leak_repair", area="Old Town")
+    c = talk(Script(find, "I have {S1}.", use("book_slot", slot="S1", **BOOKING, phone="202 555 0163"), "Gone."), number=None, channel="web_chat")  # fmt: skip
+    c.turn("a leak")
+    wanted = c.session.facts.facts["S1"].data["opening"]
+    other = {"customer_id": 5, "service_id": "leak_repair", "area_id": "old-town", "address": "1 Anvil Road"}
+    c.desk.scheduler.book(
+        request_key="somebody faster", technician_id=wanted.technician_id, start=wanted.start, **other
+    )
+    before = dump(conn, "customers")
+    result = next(e for e in c.turn("the first") if e["type"] == "tool")["result"]
+    assert result == {"status": "slot_taken"} and dump(conn, "customers") == before
+
+
+def test_an_emergency_at_the_end_of_a_long_message(talk):
+    assert "emergency" in kinds(talk(Script("ok")).turn("My tap drips. " * 100 + "And I smell gas."))
+
+
+def test_an_emergency_in_a_chat_does_not_promise_a_connection(talk, business):
+    for kind, said in (("gas", "I smell gas"), ("flood", "a pipe burst"), ("fire", "it is on fire"), ("carbon_monoxide", "carbon monoxide alarm")):  # fmt: skip
+        text = spoken(talk(number=None, channel="web_chat").turn(said))
+        assert text == business.emergencies[kind].chat and "555-0199" in text and "stay on the line" not in text
+    assert "keep this chat open" in spoken(talk(Script(use("transfer_to_human", reason="caller_asked")), number=None, channel="web_chat").turn("a person"))  # fmt: skip
+
+
+class Down:
+    name = "down"
+
+    def __init__(self, error=None):
+        self.error = error or ModelError("no")
+
+    def reply(self, *_):
+        raise self.error
+
+
+def test_words_are_kept_when_the_model_fails_at_night(talk, conn, business):
+    """The desk promises to pass them on, so it has to do that by itself."""
+    c = talk(Down(), at=business.demo_closed_at)
+    assert spoken(c.turn("My boiler is broken")) == CANNOT_ANSWER_CLOSED
+    assert spoken(c.turn("what?")) == CANNOT_ANSWER_CLOSED  # too little to be the message
+    words = "Tom Bramley, please call me about the boiler"
+    assert spoken(c.turn(words)) == WORDS_KEPT and c.session.state == "ended"
+    row = conn.execute("SELECT body, phone, warning FROM messages").fetchone()
+    assert row["body"] == words and row["phone"] == seed.NEW_CALLER and "not available" in row["warning"]
+    c = talk(Down(), number=None, channel="web_chat", at=business.demo_closed_at)
+    c.turn("hello there")
+    c.turn("Tom Bramley, 202 555 0163, no heating")
+    assert conn.execute("SELECT phone FROM messages ORDER BY id DESC").fetchone()[0] == "+12025550163"
+
+
+def test_an_error_nobody_expected_still_gets_the_caller_an_answer(talk):
+    events = talk(Down(AttributeError("a new kind of block"))).turn("hello")
+    assert "model_error" in kinds(events) and "transfer" in kinds(events)
+
+
+def test_what_was_not_heard_is_reported_with_the_next_turn(talk):
+    c = talk(Script("One moment.", "Yes?"))
+    c.session.confirms_playback = True
+    c.turn("a")
+    assert kinds(c.turn("b")) == ["interrupted", "caller", "agent"]

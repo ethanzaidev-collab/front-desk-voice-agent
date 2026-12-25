@@ -366,6 +366,24 @@ def test_another_place_is_not_taken_for_one_of_ours(desk, said):
     assert result["status"] == "outside_service_area" or not said
 
 
+# --- found in review -------------------------------------------------------------------------------------------------
+
+
+def test_foreign_numbers_are_not_american_ones():
+    """Without the country code, +65 9123 4567 looks like ten digits in Alabama."""
+    assert not any(map(normalise_phone, ("+6591234567", "+65 9123 4567", " +4930123456", "+44 20 7946 0958")))
+    assert normalise_phone("+1 (202) 555-0142") == normalise_phone("202.555.0142") == "+12025550142"
+
+
+def test_a_day_is_only_called_full_when_it_is(desk):
+    asked = {"service": "leak_repair", "area": "Old Town", "date": "2027-01-16"}  # a Saturday, open until one
+    assert (
+        desk().run("find_slots", {**asked, "part_of_day": "evening"}).result["asked_for"]["status"]
+        == "full_at_that_time"
+    )
+    assert desk().run("find_slots", asked).result["asked_for"]["status"] == "open"
+
+
 # --- arguments ------------------------------------------------------------------------------------------------------
 
 WORDS = st.one_of(

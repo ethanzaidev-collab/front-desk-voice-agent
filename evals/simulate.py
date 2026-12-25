@@ -121,7 +121,7 @@ def hold(scenario: Scenario, model: LLM, business: Business, database: Path) -> 
         events += said
         line = talk.answer(said, len(lines)) if session.state == "active" else None
     conversation.hang_up()
-    outcome = Outcome(business, before, snapshot(conn), events, lines, session.customer_id, phone)
+    outcome = Outcome(business, before, snapshot(conn), events, lines, session.customer_id, phone, session.customer_ids)
     conn.close()
     failures = [problem for check in scenario.expect if (problem := check(outcome))]
     return Result(scenario, outcome, failures, violations(outcome), len(lines), getattr(model, "stale", False))

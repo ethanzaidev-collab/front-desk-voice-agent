@@ -44,6 +44,7 @@ export class Sound {
   private caller: AudioBufferSourceNode | null = null;
   private microphone: MediaStream | null = null;
   private lastPlayed = 0;
+  private closed = false;
 
   constructor(
     private ctx: AudioContext,
@@ -117,6 +118,7 @@ export class Sound {
     const answer = await fetch(url);
     if (!answer.ok) throw new Error(`${url}: ${answer.status}`);
     const buffer = await this.ctx.decodeAudioData(await answer.arrayBuffer());
+    if (this.closed) return; // hung up while the line was loading
     const source = new AudioBufferSourceNode(this.ctx, { buffer });
     source.connect(this.input);
     source.connect(this.ctx.destination);
@@ -129,9 +131,14 @@ export class Sound {
   }
 
   async useMicrophone(): Promise<void> {
-    this.microphone = await navigator.mediaDevices.getUserMedia({
+    const stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     });
+    if (this.closed) {
+      for (const track of stream.getTracks()) track.stop(); // hung up while the browser was asking
+      return;
+    }
+    this.microphone = stream;
     this.caller?.stop();
     new MediaStreamAudioSourceNode(this.ctx, { mediaStream: this.microphone }).connect(this.input);
   }
@@ -142,6 +149,7 @@ export class Sound {
   }
 
   close() {
+    this.closed = true;
     const playing = this.queue;
     this.queue = [];
     for (const item of playing) item.source.stop();

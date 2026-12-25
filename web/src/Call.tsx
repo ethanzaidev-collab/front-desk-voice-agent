@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import {
   anchor,
+  clock,
   cutAt,
   doing,
   laid,
@@ -44,7 +45,7 @@ export function Choose({ desk, calls, aloud, onAloud, onStart, onOpen }: ChooseP
               <button type="button" onClick={() => onStart(scene)}>
                 <Triangle />
                 <strong>{scene.title}</strong>
-                <span>{scene.after_hours ? "8:40\u00a0PM" : scene.caller}</span>
+                <span>{scene.after_hours ? unbroken(clock(desk.late)) : scene.caller}</span>
               </button>
             </li>
           ))}

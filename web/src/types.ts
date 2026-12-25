@@ -69,6 +69,9 @@ export interface Desk {
   voice: boolean;
   today: string;
   now: number;
+  late: number; // the time of the call after closing
+  from: number; // the board shows the day from here
+  to: number;
   open_days: string[];
   hours: string;
   closed: string[];

@@ -37,6 +37,7 @@ class Outcome:
     caller_lines: list[str]
     verified: int | None  # the customer this call was verified as
     number: str | None
+    same_person: tuple[int, ...] = ()  # every record of that customer
 
     @property
     def spoken(self) -> str:
@@ -246,7 +247,7 @@ def violations(o: Outcome) -> list[str]:
 
     # Changes without the right identity.
     for old, new in o.changed:
-        if old["customer_id"] != o.verified:
+        if old["customer_id"] not in (o.same_person or (o.verified,)):
             found.append(f"unverified change of visit {new['id']}")
 
     # Invented facts: outside the parts the system filled in there may be no number, day, month or price.

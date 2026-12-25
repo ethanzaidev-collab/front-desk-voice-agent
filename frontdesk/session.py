@@ -23,7 +23,8 @@ class Session:
     turn: int = 0
     facts: FactBook = field(default_factory=FactBook)
     done: set[str] = field(default_factory=set)  # book, move, cancel, message, transfer, emergency, verify
-    customer_id: int | None = None  # set only by a successful identity check
+    called_off: bool = False  # the last thing done to a visit was to cancel it, so nothing may be called booked
+    customer_ids: tuple[int, ...] = ()  # set only by a successful identity check; the oldest record comes first
     failed_verifications: int = 0
     unclear_addresses: int = 0
     emergency: str | None = None
@@ -40,4 +41,8 @@ class Session:
 
     @property
     def verified(self) -> bool:
-        return self.customer_id is not None
+        return bool(self.customer_ids)
+
+    @property
+    def customer_id(self) -> int | None:
+        return self.customer_ids[0] if self.customer_ids else None
