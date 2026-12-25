@@ -1,0 +1,122 @@
+{
+ "nemotron": {
+  "repo": "csukuangfj2/sherpa-onnx-nemotron-speech-streaming-en-0.6b-160ms-int8-2026-04-25",
+  "revision": "237e551abd7a411ef92d3595454d9f6ab5fe7d6c",
+  "license": "NVIDIA Open Model License",
+  "files": [
+   {
+    "path": "decoder.int8.onnx",
+    "size": 7257753,
+    "sha256": "0be9702c2f427a2b6bb241d298e0d3836a558de1f5b9fd3018f1cce6e2b3fa98"
+   },
+   {
+    "path": "encoder.int8.onnx",
+    "size": 652916849,
+    "sha256": "71111f61b18e1e65e01e369434a5c0434868d2f44892742ae54240600c681209"
+   },
+   {
+    "path": "joiner.int8.onnx",
+    "size": 1735862,
+    "sha256": "a35eac38a22ebceb04d230ed7afe0d68f446ba6914a036b97f14fece95967e23"
+   },
+   {
+    "path": "tokens.txt",
+    "size": 8952,
+    "sha256": "dc0b4584ab2e4ddbf888425c076c61b736e7356a015250db7d307e6f1a8188ff"
+   }
+  ]
+ },
+ "moonshine": {
+  "repo": "csukuangfj2/sherpa-onnx-moonshine-base-en-quantized-2026-02-27",
+  "revision": "8f4d6c58c03d40bcea40043bb7120a878f2bbef6",
+  "license": "MIT",
+  "files": [
+   {
+    "path": "LICENSE",
+    "size": 13344,
+    "sha256": "6148d7574a6554b7379b633cfd4c4fe5840c3f548d13bc83e00b52dc6fa00abd"
+   },
+   {
+    "path": "decoder_model_merged.ort",
+    "size": 109424400,
+    "sha256": "d9d7b333af34bc552580576ddcf248a1c6c839e0d3b43b09afb9376ed009899d"
+   },
+   {
+    "path": "encoder_model.ort",
+    "size": 31326816,
+    "sha256": "7c66495948d0d08ec1af454cd4b5514862ae6511e94712a60e6d83eaec8dc8cf"
+   },
+   {
+    "path": "tokens.txt",
+    "size": 549350,
+    "sha256": "2870d843e14c1e187bf1913a521562a63b53933814bd7f2145120468f494a049"
+   }
+  ]
+ },
+ "kokoro": {
+  "repo": "csukuangfj/kokoro-multi-lang-v1_0",
+  "revision": "f7b96bb6bef5c5da4d3aa4f4e0498fbbf62dc78b",
+  "license": "Apache-2.0",
+  "files": [
+   {
+    "path": "LICENSE",
+    "size": 11358,
+    "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+   },
+   {
+    "path": "README.md",
+    "size": 730,
+    "sha256": "87359cd32dfdff6dfeb16633b5a116aee3b9ac69dec3302378270a2cab9885b1"
+   },
+   {
+    "path": "lexicon-gb-en.txt",
+    "size": 6366635,
+    "sha256": "c4cbb37316f62210dff52718a7afcaae24f50c032cc75ab47ae67b831d1049e7"
+   },
+   {
+    "path": "lexicon-us-en.txt",
+    "size": 5956885,
+    "sha256": "7daaab53a181be9885b853a8582bf1838186317e5dadacbcef9c426d6fa0da14"
+   },
+   {
+    "path": "model.onnx",
+    "size": 325560556,
+    "sha256": "b40f62b166ac8164b0627ef48a0b358eda0985e272fb03ef5252e7206305da11"
+   },
+   {
+    "path": "tokens.txt",
+    "size": 687,
+    "sha256": "6ebb6bb288f20f3ae8d004d3c2ca27697da27c037d75e81a60e2a6a663f95425"
+   },
+   {
+    "path": "voices.bin",
+    "size": 28200960,
+    "sha256": "1c5a5b983d3d50d8586d437a51f3faa2da7919ce76a013c081e65671a3447c29"
+   }
+  ]
+ },
+ "silero-vad": {
+  "repo": "onnx-community/silero-vad",
+  "revision": "e71cae966052b992a7eca6b17738916ce0eca4ec",
+  "license": "MIT",
+  "files": [
+   {
+    "path": "onnx/model.onnx",
+    "size": 2243022,
+    "sha256": "a4a068cd6cf1ea8355b84327595838ca748ec29a25bc91fc82e6c299ccdc5808"
+   }
+  ]
+ },
+ "smart-turn": {
+  "repo": "pipecat-ai/smart-turn-v3",
+  "revision": "f766f81d3cfdf7737ac64aad813d91bbfd56bf93",
+  "license": "BSD-2-Clause",
+  "files": [
+   {
+    "path": "smart-turn-v3.2-cpu.onnx",
+    "size": 8679182,
+    "sha256": "2bb026316b14a660486a75b1733cd3fbab8c2fd0314dc9af7be49f8cca967e4f"
+   }
+  ]
+ }
+}
