@@ -42,6 +42,7 @@ DANGER = {
         "I see flames",
         "Fire!",
         "Help, fire!",
+        "Fires",  # how a shout was written down
         "It's a fire, please help",
         "There's a fire in the kitchen",
         "there is an electrical fire",

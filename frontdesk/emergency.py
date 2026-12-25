@@ -32,7 +32,7 @@ _RULES: list[tuple[str, re.Pattern[str]]] = [
         ),
         ("gas", r"\b(?:leak\w*|hissing)(?:\W+\w+){0,2}\W+(?:gas|propane)\b(?!\s+(?:water|boiler|furnace|heater|fire))"),
         ("fire", r"\bon\s+fire\b|\b(?:caught|catching)\s+fire\b|\bflames\b|\bspark(?:s|ing)\b"),
-        ("fire", r"^\W*(?:(?:help|please|there's|it's|a|fire)\W+)*fire\W*(?:(?:help|please|fire)\W*)*$"),
+        ("fire", r"^\W*(?:(?:help|please|there's|it's|a|fire)\W+)*fire[sd]?\W*(?:(?:help|please|fire)\W*)*$"),
         ("fire", r"\bthere(?:'s| is| was)\s+(?:a|an)\s+(?:\w+\s+)?fire\b(?!\s+(?:place|pit|alarm))"),
         ("fire", r"\bfire\s+(?:in|at|on|under|behind)\s+(?:the|my|our|a)\b"),
         (

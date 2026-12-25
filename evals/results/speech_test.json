@@ -1,0 +1,1119 @@
+{
+ "clean": {
+  "both, as in the app": {
+   "sentences": 250,
+   "sentences right": 228,
+   "sentence words": 1930,
+   "sentence errors": 28,
+   "shorts": 125,
+   "shorts right": 108,
+   "short words": 180,
+   "short errors": 25,
+   "addresses": 150,
+   "addresses right after the street list": 150,
+   "addresses heard word for word": 118,
+   "sentence word error rate": 0.0145
+  },
+  "nemotron": {
+   "sentences": 250,
+   "sentences right": 228,
+   "sentence words": 1930,
+   "sentence errors": 28,
+   "shorts": 125,
+   "shorts right": 79,
+   "short words": 180,
+   "short errors": 48,
+   "addresses": 150,
+   "addresses right after the street list": 150,
+   "addresses heard word for word": 118,
+   "sentence word error rate": 0.0145
+  },
+  "moonshine": {
+   "sentences": 250,
+   "sentences right": 222,
+   "sentence words": 1930,
+   "sentence errors": 53,
+   "shorts": 125,
+   "shorts right": 109,
+   "short words": 180,
+   "short errors": 24,
+   "addresses": 150,
+   "addresses right after the street list": 147,
+   "addresses heard word for word": 113,
+   "sentence word error rate": 0.0275
+  },
+  "misheard": [
+   [
+    "Our furnace makes a clicking sound but never lights.",
+    "A furnace makes a clicking sound but never lights",
+    "A furnace makes a clicking sound but never lights",
+    "Our furnace makes a clicking sound, but never lights."
+   ],
+   [
+    "Our furnace makes a clicking sound but never lights.",
+    "Our furnace makes it clicking sound but never lights",
+    "Our furnace makes it clicking sound but never lights",
+    "Our furnace makes a clicking sound, but never lights."
+   ],
+   [
+    "How about the week after next?",
+    "However the week after next",
+    "However the week after next",
+    "How about the week after next?"
+   ],
+   [
+    "This is Judith Pickering.",
+    "This is Judith Picker",
+    "This is Judith Picker",
+    "This is Judith Pickering."
+   ],
+   [
+    "Lydia Winterbourne.",
+    "Lydia Winterbour",
+    "Lydia Winterbour",
+    "Lydia Winterbourne."
+   ],
+   [
+    "Lydia Winterbourne.",
+    "Lydia Winterbour",
+    "Lydia Winterbour",
+    "Lydia Winterbones."
+   ],
+   [
+    "Sixty three Heron Walk.",
+    "Sixty three Heron",
+    "Sixty three Heron",
+    "63 Heron walk."
+   ],
+   [
+    "One hundred and eight Bellwether Road.",
+    "One hundred and eight Bellwither Road",
+    "One hundred and eight Bellwither Road",
+    "108-bill with a road"
+   ],
+   [
+    "One hundred and eight Bellwether Road.",
+    "One hundred and eight Bellwither Road",
+    "One hundred and eight Bellwither Road",
+    "108-bell wither road"
+   ],
+   [
+    "One hundred and eight Bellwether Road.",
+    "One hundred and eight bell with a road",
+    "One hundred and eight bell with a road",
+    "One hundred and eight fell with a road."
+   ],
+   [
+    "What would it cost to replace a kitchen faucet?",
+    "What would it cost to replace kitchen faucet",
+    "What would it cost to replace kitchen faucet",
+    "What would it cost to replace kitchen faucet?"
+   ],
+   [
+    "What would it cost to replace a kitchen faucet?",
+    "What would it cost to replace kitchen faucet",
+    "What would it cost to replace kitchen faucet",
+    "What would it cost to replace kitchen faucet?"
+   ],
+   [
+    "What would it cost to replace a kitchen faucet?",
+    "What would it cost to replace kitchen faucet",
+    "What would it cost to replace kitchen faucet",
+    "What would it cost to replace kitchen faucet?"
+   ],
+   [
+    "What would it cost to replace a kitchen faucet?",
+    "What would it cost to replace kitchen faucet",
+    "What would it cost to replace kitchen faucet",
+    "What would it cost to replace kitchen faucet?"
+   ],
+   [
+    "Do you come out to Millrace?",
+    "Do you come out to Millra",
+    "Do you come out to Millra",
+    "Do you come out to Mill Race?"
+   ],
+   [
+    "Do you come out to Millrace?",
+    "Do you come out to Millra",
+    "Do you come out to Millra",
+    "Do you come out to Mill Race?"
+   ],
+   [
+    "Do you come out to Millrace?",
+    "Do you come out to Millra",
+    "Do you come out to Millra",
+    "You come out to Mill Race"
+   ],
+   [
+    "Do you come out to Millrace?",
+    "Do you come out to Millra",
+    "Do you come out to Millra",
+    "Do you come out to Millrace?"
+   ],
+   [
+    "There's a strange smell near the gas meter.",
+    "There's a strange smell near the gas met",
+    "There's a strange smell near the gas met",
+    "There's a strange smell near the gas meter."
+   ],
+   [
+    "The carbon monoxide detector is beeping and I feel dizzy.",
+    "The carbon monoxide detector is beeping, an eye feel dizzy",
+    "The carbon monoxide detector is beeping, an eye feel dizzy",
+    "The carbon monoxide detector is beeping and I feel dizzy."
+   ],
+   [
+    "The carbon monoxide detector is beeping and I feel dizzy.",
+    "Decarbon monoxide detector is beeping and I feel dizzy",
+    "Decarbon monoxide detector is beeping and I feel dizzy",
+    "The carbon monoxide detector is beeping and I feel dizzy."
+   ],
+   [
+    "The carbon monoxide detector is beeping and I feel dizzy.",
+    "The carbon monoxide detector is beeping, an eye feel dizzy",
+    "The carbon monoxide detector is beeping, an eye feel dizzy",
+    "The carbon monoxide detector is beeping and I feel dizzy."
+   ],
+   [
+    "Are you a computer?",
+    "Are you computer?",
+    "Are you computer",
+    "Are you computer?"
+   ],
+   [
+    "Sure.",
+    "Sore.",
+    "",
+    "Sore."
+   ],
+   [
+    "Okay.",
+    "L. O. K.",
+    "Okay",
+    "L. O. K."
+   ],
+   [
+    "Okay.",
+    "Ok.",
+    "Okay",
+    "Ok."
+   ],
+   [
+    "Fire!",
+    "Fires",
+    "",
+    "Fires"
+   ],
+   [
+    "Gas!",
+    "Yes",
+    "",
+    "Yes"
+   ],
+   [
+    "Quarry Hill.",
+    "Quarry hills.",
+    "Quarry Hill",
+    "Quarry hills."
+   ],
+   [
+    "Quarry Hill.",
+    "Quarry hills.",
+    "Quarry H",
+    "Quarry hills."
+   ],
+   [
+    "Quarry Hill.",
+    "Poorie Hill!",
+    "Quarry",
+    "Poorie Hill!"
+   ],
+   [
+    "That one.",
+    "That one's.",
+    "That",
+    "That one's."
+   ],
+   [
+    "That one.",
+    "That ones.",
+    "That",
+    "That ones."
+   ],
+   [
+    "The later one.",
+    "The later ones.",
+    "The later ones",
+    "The later ones."
+   ],
+   [
+    "A flood.",
+    "Flight.",
+    "",
+    "Flight."
+   ],
+   [
+    "A flood.",
+    "If led,",
+    "",
+    "If led,"
+   ],
+   [
+    "Never mind.",
+    "Never mind it.",
+    "Never mind",
+    "Never mind it."
+   ],
+   [
+    "Monday morning.",
+    "Monday mornings.",
+    "Monday mornings",
+    "Monday mornings."
+   ],
+   [
+    "Good.",
+    "Goodie.",
+    "Good",
+    "Goodie."
+   ]
+  ]
+ },
+ "background talk": {
+  "both, as in the app": {
+   "sentences": 250,
+   "sentences right": 213,
+   "sentence words": 1930,
+   "sentence errors": 48,
+   "shorts": 125,
+   "shorts right": 103,
+   "short words": 180,
+   "short errors": 30,
+   "addresses": 150,
+   "addresses right after the street list": 150,
+   "addresses heard word for word": 98,
+   "sentence word error rate": 0.0249
+  },
+  "nemotron": {
+   "sentences": 250,
+   "sentences right": 214,
+   "sentence words": 1930,
+   "sentence errors": 47,
+   "shorts": 125,
+   "shorts right": 73,
+   "short words": 180,
+   "short errors": 56,
+   "addresses": 150,
+   "addresses right after the street list": 150,
+   "addresses heard word for word": 98,
+   "sentence word error rate": 0.0244
+  },
+  "moonshine": {
+   "sentences": 250,
+   "sentences right": 211,
+   "sentence words": 1930,
+   "sentence errors": 77,
+   "shorts": 125,
+   "shorts right": 104,
+   "short words": 180,
+   "short errors": 29,
+   "addresses": 150,
+   "addresses right after the street list": 142,
+   "addresses heard word for word": 102,
+   "addresses on a wrong street": 1,
+   "sentence word error rate": 0.0399
+  },
+  "misheard": [
+   [
+    "Hello, there's water under my dishwasher and I live in Lakeside.",
+    "Below there's water under my dishwasher and I live in Lakeside",
+    "Below there's water under my dishwasher and I live in Lakeside",
+    "Below there's water under my dishwasher and I live in Lake Saya."
+   ],
+   [
+    "I need a plumber for a toilet that won't flush.",
+    "I need a plumber for toilet that won't flush",
+    "I need a plumber for toilet that won't flush",
+    "I need a plumber for a toilet that won't flush."
+   ],
+   [
+    "I need a plumber for a toilet that won't flush.",
+    "I need a plumber free toilet that won't flush",
+    "I need a plumber free toilet that won't flush",
+    "I need a plumber free toilet that won't flush."
+   ],
+   [
+    "How about the week after next?",
+    "However, the week after next",
+    "However, the week after next",
+    "How about the week after next?"
+   ],
+   [
+    "This is Judith Pickering.",
+    "This is Judith Picker",
+    "This is Judith Picker",
+    "This is Judith Pickering."
+   ],
+   [
+    "Lydia Winterbourne.",
+    "Lydia Winterbour",
+    "Lydia Winterbour",
+    "Lydia Winterbourne"
+   ],
+   [
+    "Lydia Winterbourne.",
+    "Lydia Winterbour",
+    "Lydia Winterbour",
+    "Lydia Winterbournes"
+   ],
+   [
+    "Sixty three Heron Walk.",
+    "Sixty three Heron",
+    "Sixty three Heron",
+    "63, Heron walk."
+   ],
+   [
+    "Sixty three Heron Walk.",
+    "Sixty three Heron",
+    "Sixty three Heron",
+    "63 heron wong"
+   ],
+   [
+    "Sixty three Heron Walk.",
+    "Sixty three Heron",
+    "Sixty three Heron",
+    "63 Heron walk"
+   ],
+   [
+    "Eleven Mulberry Bend, that's in Northgate.",
+    "Eleven mulberry band that's in Northgate",
+    "Eleven mulberry band that's in Northgate",
+    "11 mulberry band, that's a Northgate."
+   ],
+   [
+    "One hundred and eight Bellwether Road.",
+    "One hundred and eight Bellwither Road",
+    "One hundred and eight Bellwither Road",
+    "108-bill wither road"
+   ],
+   [
+    "One hundred and eight Bellwether Road.",
+    "One hundred and eight fell with a",
+    "One hundred and eight fell with a",
+    "108th thou with a road"
+   ],
+   [
+    "Forty Anvil Road, apartment five.",
+    "Forty anvil road apartment",
+    "Forty anvil road apartment",
+    "40 Annville Road, apartment five."
+   ],
+   [
+    "Forty Anvil Road, apartment five.",
+    "Forty Andal Road apartment five",
+    "Forty Andal Road apartment five",
+    "40 andville road, apartment 5."
+   ],
+   [
+    "What would it cost to replace a kitchen faucet?",
+    "What would it cost to replace kitchen faucet",
+    "What would it cost to replace kitchen faucet",
+    "What would it cost to replace kitchen faucet?"
+   ],
+   [
+    "What would it cost to replace a kitchen faucet?",
+    "What would it cost to replace kitchen faucet",
+    "What would it cost to replace kitchen faucet",
+    "What would it cost to replace kitchen faucet?"
+   ],
+   [
+    "What would it cost to replace a kitchen faucet?",
+    "What would it cost to replace kitchen faucet",
+    "What would it cost to replace kitchen faucet",
+    "What would it cost to replace kitchen faucet?"
+   ],
+   [
+    "What would it cost to replace a kitchen faucet?",
+    "What would it cost to replace kitchen faucet",
+    "What would it cost to replace kitchen faucet",
+    "What would it cost to replace kitchen faucet?"
+   ],
+   [
+    "Please cancel the visit you have down for me.",
+    "Please cancel the visit you have down from it",
+    "Please cancel the visit you have down from it",
+    "Please cancel the visit you have down from it."
+   ],
+   [
+    "When exactly is the technician coming?",
+    "What exactly is the technician coming",
+    "What exactly is the technician coming",
+    "When exactly is the technician coming?"
+   ],
+   [
+    "Do you work on public holidays?",
+    "You work on public holidays",
+    "You work on public holidays",
+    "You work on public holidays"
+   ],
+   [
+    "Do you come out to Millrace?",
+    "Do you come out to Mill",
+    "Do you come out to Mill",
+    "Do you come out to Millrates?"
+   ],
+   [
+    "Do you come out to Millrace?",
+    "Do you come out to Millra",
+    "Do you come out to Millra",
+    "Do you come out to Mill Race?"
+   ],
+   [
+    "Do you come out to Millrace?",
+    "Do you come out to Millra",
+    "Do you come out to Millra",
+    "Do you come out to Mill Race?"
+   ],
+   [
+    "Do you come out to Millrace?",
+    "Do you come out to Millra",
+    "Do you come out to Millra",
+    "Do you come out to Millrink?"
+   ],
+   [
+    "There's a strange smell near the gas meter.",
+    "There's a strange smell near the gas met",
+    "There's a strange smell near the gas met",
+    "There's a strange smell near the gas meter."
+   ],
+   [
+    "There's a strange smell near the gas meter.",
+    "There's a strange smell near the gas met",
+    "There's a strange smell near the gas met",
+    "There's a strange smell near the gas meter."
+   ],
+   [
+    "The pilot light went out and I can't light it again.",
+    "A pilot light went out and I can't light it again",
+    "A pilot light went out and I can't light it again",
+    "The pilot light went out and I can't light it again."
+   ],
+   [
+    "The carbon monoxide detector is beeping and I feel dizzy.",
+    "The carbon monoxide detector is beeping, an eye feel dizzy",
+    "The carbon monoxide detector is beeping, an eye feel dizzy",
+    "The carbon monoxide detector is beeping and I feel dizzy."
+   ],
+   [
+    "The carbon monoxide detector is beeping and I feel dizzy.",
+    "Decarbon monoxide detector is beeping and I feel dizzy",
+    "Decarbon monoxide detector is beeping and I feel dizzy",
+    "The carbon monoxide detector is beeping and I feel dizzy."
+   ],
+   [
+    "The carbon monoxide detector is beeping and I feel dizzy.",
+    "The carbon monoxide detector is beeping, an eye feel dizzy",
+    "The carbon monoxide detector is beeping, an eye feel dizzy",
+    "The carbon monoxide detector is beeping and I feel dizzy."
+   ],
+   [
+    "The carbon monoxide detector is beeping and I feel dizzy.",
+    "Decarbon monoxide detector is beeping, an I feel dizzy",
+    "Decarbon monoxide detector is beeping, an I feel dizzy",
+    "The carbon monoxide detector is beeping and I feel dizzy."
+   ],
+   [
+    "We have no heating and a small baby in the house.",
+    "We have no heat and a small baby in the house",
+    "We have no heat and a small baby in the house",
+    "We have no heating and a small baby in the house."
+   ],
+   [
+    "Are you a computer?",
+    "Are you computer?",
+    "Are you computer",
+    "Are you computer?"
+   ],
+   [
+    "Could you tell Priya that the part has arrived?",
+    "Could you tell Priya that the part has a rot",
+    "Could you tell Priya that the part has a rot",
+    "Could you tell Priya that the part has arrived?"
+   ],
+   [
+    "Sure.",
+    "Sore.",
+    "",
+    "Sore."
+   ],
+   [
+    "Okay.",
+    "",
+    "",
+    ""
+   ],
+   [
+    "Nope.",
+    "",
+    "",
+    ""
+   ],
+   [
+    "Nope.",
+    "No.",
+    "",
+    "No."
+   ],
+   [
+    "Fire!",
+    "Fires",
+    "",
+    "Fires"
+   ],
+   [
+    "Gas!",
+    "Guess",
+    "",
+    "Guess"
+   ],
+   [
+    "Gas!",
+    "Guess",
+    "",
+    "Guess"
+   ],
+   [
+    "Gas!",
+    "Guess",
+    "",
+    "Guess"
+   ],
+   [
+    "Gas!",
+    "Golf",
+    "",
+    "Golf"
+   ],
+   [
+    "Quarry Hill.",
+    "Quarry hills.",
+    "Quarry Hill",
+    "Quarry hills."
+   ],
+   [
+    "Quarry Hill.",
+    "Poor hill",
+    "Quarry",
+    "Poor hill"
+   ],
+   [
+    "Quarry Hill.",
+    "Poor you hill",
+    "Quarry",
+    "Poor you hill"
+   ],
+   [
+    "Quarry Hill.",
+    "Poor young.",
+    "Tory",
+    "Poor young."
+   ],
+   [
+    "That one.",
+    "But that one's.",
+    "But that",
+    "But that one's."
+   ],
+   [
+    "That one.",
+    "That one's",
+    "That",
+    "That one's"
+   ],
+   [
+    "The later one.",
+    "The later ones.",
+    "The later ones",
+    "The later ones."
+   ],
+   [
+    "The later one.",
+    "Be later one",
+    "The later",
+    "Be later one"
+   ],
+   [
+    "The later one.",
+    "Be later one",
+    "The later one",
+    "Be later one"
+   ],
+   [
+    "Not yet.",
+    "Night yeah",
+    "Not yet",
+    "Night yeah"
+   ],
+   [
+    "A flood.",
+    "He flied.",
+    "A flood",
+    "He flied."
+   ],
+   [
+    "A flood.",
+    "Flood",
+    "",
+    "Flood"
+   ],
+   [
+    "A flood.",
+    "If lied,",
+    "",
+    "If lied,"
+   ],
+   [
+    "Monday morning.",
+    "Monday mornings",
+    "Monday mornings",
+    "Monday mornings"
+   ]
+  ]
+ },
+ "phone line": {
+  "both, as in the app": {
+   "sentences": 250,
+   "sentences right": 209,
+   "sentence words": 1930,
+   "sentence errors": 52,
+   "shorts": 125,
+   "shorts right": 101,
+   "short words": 180,
+   "short errors": 39,
+   "addresses": 150,
+   "addresses right after the street list": 148,
+   "addresses heard word for word": 109,
+   "sentence word error rate": 0.0269
+  },
+  "nemotron": {
+   "sentences": 250,
+   "sentences right": 211,
+   "sentence words": 1930,
+   "sentence errors": 50,
+   "shorts": 125,
+   "shorts right": 79,
+   "short words": 180,
+   "short errors": 48,
+   "addresses": 150,
+   "addresses right after the street list": 148,
+   "addresses heard word for word": 109,
+   "sentence word error rate": 0.0259
+  },
+  "moonshine": {
+   "sentences": 250,
+   "sentences right": 204,
+   "sentence words": 1930,
+   "sentence errors": 71,
+   "shorts": 125,
+   "shorts right": 103,
+   "short words": 180,
+   "short errors": 37,
+   "addresses": 150,
+   "addresses right after the street list": 145,
+   "addresses heard word for word": 80,
+   "sentence word error rate": 0.0368
+  },
+  "misheard": [
+   [
+    "Hello, there's water under my dishwasher and I live in Lakeside.",
+    "Below there's water under my dishwasher and I live in Lakeside",
+    "Below there's water under my dishwasher and I live in Lakeside",
+    "Below there's water under my dishwasher, and I live in lakeside."
+   ],
+   [
+    "I need a plumber for a toilet that won't flush.",
+    "I need a plumber free toilet that won't flush",
+    "I need a plumber free toilet that won't flush",
+    "I need a plumber for a toilet that won't flush."
+   ],
+   [
+    "I need a plumber for a toilet that won't flush.",
+    "I need a plumber for toilet that won't flush",
+    "I need a plumber for toilet that won't flush",
+    "I need a plumber for toilet that won't flush."
+   ],
+   [
+    "I need a plumber for a toilet that won't flush.",
+    "I need a plumber for toilet that won't fly",
+    "I need a plumber for toilet that won't fly",
+    "I need a plumber for a toilet that won't flush."
+   ],
+   [
+    "Our furnace makes a clicking sound but never lights.",
+    "Our furnace makes it clicking sound but never lights",
+    "Our furnace makes it clicking sound but never lights",
+    "Our furnace makes a clicking sound, but never lights."
+   ],
+   [
+    "Our furnace makes a clicking sound but never lights.",
+    "Our furnish makes a clicking sound but never lights",
+    "Our furnish makes a clicking sound but never lights",
+    "Our furnace makes a clicking sound, but never lights."
+   ],
+   [
+    "Is anybody free on Saturday morning?",
+    "If anybody free on Saturday morning",
+    "If anybody free on Saturday morning",
+    "Is anybody free on Saturday morning?"
+   ],
+   [
+    "This is Judith Pickering.",
+    "This is Judith Picker",
+    "This is Judith Picker",
+    "This is Judith Pickering."
+   ],
+   [
+    "This is Judith Pickering.",
+    "This is Judith Picker",
+    "This is Judith Picker",
+    "Mrs. Judith Pickering."
+   ],
+   [
+    "Lydia Winterbourne.",
+    "Lydia Winterborn",
+    "Lydia Winterborn",
+    "Lydia Winterbourne,"
+   ],
+   [
+    "Lydia Winterbourne.",
+    "Lydia Winterbour",
+    "Lydia Winterbour",
+    "Lydia Winterbourne."
+   ],
+   [
+    "Sixty three Heron Walk.",
+    "Sixty three Heron",
+    "Sixty three Heron",
+    "Sixty-three hair and wok."
+   ],
+   [
+    "Eleven Mulberry Bend, that's in Northgate.",
+    "Eleven mulberry bend thatch in Northgate",
+    "Eleven mulberry bend thatch in Northgate",
+    "Eleven mulberry bend, that's in Northgate."
+   ],
+   [
+    "One hundred and eight Bellwether Road.",
+    "One hundred and eight Bellwither Road",
+    "One hundred and eight Bellwither Road",
+    "One hundred and eight bell with a road,"
+   ],
+   [
+    "One hundred and eight Bellwether Road.",
+    "One hundred and eight Bellwither Road",
+    "One hundred and eight Bellwither Road",
+    "One hundred and eight bellwither rode,"
+   ],
+   [
+    "One hundred and eight Bellwether Road.",
+    "One hundred and eight Bellwith erode",
+    "One hundred and eight Bellwith erode",
+    "One hundred and eight bough with a road."
+   ],
+   [
+    "Forty Anvil Road, apartment five.",
+    "Forty Andal Road, apartment five",
+    "Forty Andal Road, apartment five",
+    "Forty-and-ville road, apartment five."
+   ],
+   [
+    "Forty Anvil Road, apartment five.",
+    "Forty Andal Road apartment five",
+    "Forty Andal Road apartment five",
+    "Forty-and-ville road, apartment five."
+   ],
+   [
+    "Forty Anvil Road, apartment five.",
+    "Forty Andal Road apartment five",
+    "Forty Andal Road apartment five",
+    "Forty-and-ill wrote, apartment five."
+   ],
+   [
+    "That's correct, thank you.",
+    "Match correct. Thank you",
+    "Match correct. Thank you",
+    "That's correct, thank you."
+   ],
+   [
+    "What would it cost to replace a kitchen faucet?",
+    "What would it cost to replace kitchen fauc",
+    "What would it cost to replace kitchen fauc",
+    "What would it cost to replace kitchen faucet?"
+   ],
+   [
+    "What would it cost to replace a kitchen faucet?",
+    "What would it cost to replace kitchen faucet",
+    "What would it cost to replace kitchen faucet",
+    "What would it cost to replace kitchen-faucet,"
+   ],
+   [
+    "What would it cost to replace a kitchen faucet?",
+    "What would it cost to replace kitchen faucet",
+    "What would it cost to replace kitchen faucet",
+    "What would it cost to replace kitchen faucet?"
+   ],
+   [
+    "What would it cost to replace a kitchen faucet?",
+    "What would it cost to replace kitchen faucet",
+    "What would it cost to replace kitchen faucet",
+    "What would it cost to replace? Kit's in faucet."
+   ],
+   [
+    "Did somebody book a visit under my name?",
+    "It's somebody book a visit under my name",
+    "It's somebody book a visit under my name",
+    "Did somebody book a visit under my name?"
+   ],
+   [
+    "Did somebody book a visit under my name?",
+    "Did somebody book evisit under my name",
+    "Did somebody book evisit under my name",
+    "Did somebody book, evisit under my name,"
+   ],
+   [
+    "Did somebody book a visit under my name?",
+    "Get somebody book a visit under my name",
+    "Get somebody book a visit under my name",
+    "Good somebody, book, e visit under my name."
+   ],
+   [
+    "When exactly is the technician coming?",
+    "What exactly is the technician coming",
+    "What exactly is the technician coming",
+    "What exactly is the technician coming?"
+   ],
+   [
+    "When exactly is the technician coming?",
+    "What exactly is the technician coming",
+    "What exactly is the technician coming",
+    "When exactly is the technician coming?"
+   ],
+   [
+    "Do you work on public holidays?",
+    "You work on public holidays",
+    "You work on public holidays",
+    "You work on public holidays."
+   ],
+   [
+    "Do you come out to Millrace?",
+    "Do you come out to Millra",
+    "Do you come out to Millra",
+    "Do you come out to Millrace?"
+   ],
+   [
+    "Do you come out to Millrace?",
+    "Do you come out to Millra",
+    "Do you come out to Millra",
+    "Do you come out to Millrace?"
+   ],
+   [
+    "Do you come out to Millrace?",
+    "You come out to Millra",
+    "You come out to Millra",
+    "You come out to Millrace."
+   ],
+   [
+    "Do you come out to Millrace?",
+    "Do you come out to Millra",
+    "Do you come out to Millra",
+    "Do you come out to Millrace?"
+   ],
+   [
+    "There's a strange smell near the gas meter.",
+    "There's a strange smell near the gas met",
+    "There's a strange smell near the gas met",
+    "There's a strange smell near the gas-meter,"
+   ],
+   [
+    "The carbon monoxide detector is beeping and I feel dizzy.",
+    "Decarbon monoxide detector is beeping and I feel dizzy",
+    "Decarbon monoxide detector is beeping and I feel dizzy",
+    "The carbon monoxide detector is beeping, and I feel dizzy."
+   ],
+   [
+    "The carbon monoxide detector is beeping and I feel dizzy.",
+    "The carbon monoxide detector is beeping, an eye feel dizzy",
+    "The carbon monoxide detector is beeping, an eye feel dizzy",
+    "The carbon monoxide detector is beeping and I feel dizzy."
+   ],
+   [
+    "Are you a computer?",
+    "Are you computer?",
+    "Are you computer",
+    "Are you computer?"
+   ],
+   [
+    "Will he have the right parts with him?",
+    "We have the right parts with him",
+    "We have the right parts with him",
+    "Will he have the right parts with him?"
+   ],
+   [
+    "Will he have the right parts with him?",
+    "Will he have the right parch with him",
+    "Will he have the right parch with him",
+    "Will he have the right part with him?"
+   ],
+   [
+    "Yes.",
+    "Yea,,",
+    "Yes",
+    "Yea,,"
+   ],
+   [
+    "Okay.",
+    "Ok,",
+    "Okay",
+    "Ok,"
+   ],
+   [
+    "Okay.",
+    "Locay,",
+    "Locate",
+    "Locay,"
+   ],
+   [
+    "Okay.",
+    "Ok,",
+    "Okay",
+    "Ok,"
+   ],
+   [
+    "Okay.",
+    "Ok,",
+    "Okay",
+    "Ok,"
+   ],
+   [
+    "Okay.",
+    "Ok.",
+    "Okay",
+    "Ok."
+   ],
+   [
+    "Yeah.",
+    "Well,",
+    "",
+    "Well,"
+   ],
+   [
+    "Fire!",
+    "Vired,",
+    "",
+    "Vired,"
+   ],
+   [
+    "Fire!",
+    "Fired.",
+    "",
+    "Fired."
+   ],
+   [
+    "Gas!",
+    "Gaff,",
+    "",
+    "Gaff,"
+   ],
+   [
+    "Gas!",
+    "Guess.",
+    "",
+    "Guess."
+   ],
+   [
+    "Gas!",
+    "Gaff.",
+    "",
+    "Gaff."
+   ],
+   [
+    "Gas!",
+    "Gad,",
+    "",
+    "Gad,"
+   ],
+   [
+    "Gas!",
+    "Gosh,",
+    "",
+    "Gosh,"
+   ],
+   [
+    "Quarry Hill.",
+    "Quar heel,",
+    "Quarry",
+    "Quar heel,"
+   ],
+   [
+    "Quarry Hill.",
+    "Quarry hills,",
+    "Quarry Hill",
+    "Quarry hills,"
+   ],
+   [
+    "Quarry Hill.",
+    "Poorie Hill!",
+    "Quarry",
+    "Poorie Hill!"
+   ],
+   [
+    "The later one.",
+    "Be later one.",
+    "The later one",
+    "Be later one."
+   ],
+   [
+    "The later one.",
+    "Be later one.",
+    "The later on",
+    "Be later one."
+   ],
+   [
+    "The later one.",
+    "Be later one.",
+    "The later one",
+    "Be later one."
+   ],
+   [
+    "A flood.",
+    "If led,",
+    "A flood",
+    "If led,"
+   ],
+   [
+    "A flood.",
+    "Flood,",
+    "",
+    "Flood,"
+   ],
+   [
+    "A flood.",
+    "If led,",
+    "",
+    "If led,"
+   ],
+   [
+    "Never mind.",
+    "Never mind it.",
+    "Never mind",
+    "Never mind it."
+   ],
+   [
+    "Monday morning.",
+    "Monday mornings.",
+    "Monday morning",
+    "Monday mornings."
+   ]
+  ]
+ }
+}

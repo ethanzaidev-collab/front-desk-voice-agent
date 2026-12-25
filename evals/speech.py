@@ -129,12 +129,14 @@ def main() -> None:
             for engine, words in listen(ears, treat(voice)).items():
                 found = resolve(words, business.streets).text
                 wrong_street = bool(found) and found.split(" ", 1)[1] != text.split(" ", 1)[1]
-                counts[engine] += {
-                    "addresses": 1,
-                    "addresses heard word for word": bare(words) == bare(text),
-                    "addresses right after the street list": found == text,
-                    "addresses on a wrong street": wrong_street,
-                }
+                counts[engine].update(
+                    {
+                        "addresses": 1,
+                        "addresses heard word for word": bare(words) == bare(text),
+                        "addresses right after the street list": found == text,
+                        "addresses on a wrong street": wrong_street,
+                    }
+                )
         results[condition] = {
             engine: {**dict(c), "sentence word error rate": round(c["sentence errors"] / c["sentence words"], 4)}
             for engine, c in counts.items()

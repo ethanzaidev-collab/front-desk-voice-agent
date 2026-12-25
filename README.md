@@ -57,7 +57,28 @@ Twilio ConversationRelay (text both ways) ───┘        │
 
 ## Measured
 
-@@MEASURED@@
+<!-- measured: start -->
+**How long a caller waits**, measured from outside in real time, on an AMD Ryzen 9 7950X 16-Core Processor without a graphics card (`python -m evals.latency`):
+
+| | median | 95% are faster than | measured |
+|---|---|---|---|
+| Caller's last sound to the desk's first | 0.71 s | 1.16 s | 87 answers |
+| Caller cuts in to the desk is silent | 0.61 s | 0.83 s | 30 interruptions |
+
+Of the median answer, about 224 ms go into making sure the caller has finished, 113 ms into the last words and 340 ms into speaking the first sentence. **This is without a language model.** Its time comes on top and has not been measured yet, and so do the network and the sound card.
+
+**How well it hears**, on lines that were written after the settings were fixed, each spoken by five synthetic voices (`python -m evals.speech`):
+
+| | clean | over background talk | phone quality |
+|---|---|---|---|
+| Wrong words in sentences | 1.5% | 2.5% | 2.7% |
+| Answers of one or two words, right | 108 of 125 | 103 of 125 | 101 of 125 |
+| Addresses, right as heard | 118 of 150 | 98 of 150 | 109 of 150 |
+| Addresses, right after matching the streets | 150 of 150 | 150 of 150 | 148 of 150 |
+| Addresses matched to a wrong street | 0 of 150 | 0 of 150 | 0 of 150 |
+
+Every address is read back before it is used. The full lists, with everything that was misheard, are in `evals/results`.
+<!-- measured: end -->
 
 ## Phone calls
 
@@ -93,7 +114,8 @@ They use a scripted stand-in for the model and need no key and no speech models.
 - There is no sign-in. The office screen shows customer names and plays recordings, so the server listens on this machine only.
 - A caller's number can be faked on a real phone line. Number and name together are a modest check, not proof.
 - The speech numbers come from synthetic voices, which are clearer than people. Accents, bad lines and noisy rooms will do worse.
-- Names of new customers are stored as they were heard. Only addresses are read back.
+- One shouted word can be misheard. In the measurement above, "Fire!" was understood 11 times out of 15 and "Gas!" 5 times out of 15. In the four full sentences that describe a danger, the words that raise the alarm survived in all 60 recordings.
+- The last word of a long sentence is sometimes cut off. Names of new customers are stored as they were heard; only addresses are read back.
 - The check on spoken facts works on English wording. It is a list of patterns, so a new way of writing a time in words could slip through. Placeholders are the main defence, the patterns are the second.
 - The emergency keywords have only been tried on phrases written by the author.
 - One server process handles speech for a few calls at a time. How many has not been measured.
