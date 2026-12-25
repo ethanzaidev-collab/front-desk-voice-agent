@@ -1,0 +1,180 @@
+# Everything that is specific to one business. A fictional company: no real names, numbers or places.
+# To adapt the front desk to another company, this is the file to edit.
+
+[company]
+name = "Copperwren Plumbing & Heating"
+spoken_name = "Copperwren Plumbing and Heating"
+timezone = "America/New_York"
+on_call_number = "+12025550199"   # 555-01xx numbers are reserved for fiction
+office_number = "+12025550100"
+
+# Office hours decide what the front desk offers. Closed days are left out.
+[hours]
+mon = ["08:00", "18:00"]
+tue = ["08:00", "18:00"]
+wed = ["08:00", "18:00"]
+thu = ["08:00", "18:00"]
+fri = ["08:00", "18:00"]
+sat = ["09:00", "13:00"]
+
+[booking]
+slot_step_minutes = 30         # a visit can start on the hour or the half hour
+min_lead_minutes = 120         # nobody can be booked sooner than this
+max_days_ahead = 60
+offer_count = 2                # how many times to read out at once
+offer_gap_minutes = 120        # and how far apart they should be
+offer_ttl_minutes = 15         # an offer that was not taken expires
+travel_same_area_minutes = 15
+travel_other_area_minutes = 30
+after_hours_booking = false    # when closed: take a callback request instead of booking
+closed_dates = ["2027-01-01", "2027-01-18", "2027-05-31", "2027-07-05", "2027-09-06", "2027-11-25", "2027-12-24"]
+
+[limits]
+max_turns = 40                 # caller turns in one conversation
+max_minutes = 15
+max_message_chars = 1000
+max_failed_verifications = 3
+max_model_steps = 8            # model calls within one turn
+retention_days = 90            # transcripts older than this are deleted by scripts/purge.py
+
+[demo]
+# The sample data is built around this moment, so the demo is the same every day.
+open_at = "2027-01-12T10:05"     # a Tuesday morning
+closed_at = "2027-01-12T20:40"   # the same day, after hours
+
+# Postcodes starting 004 are not assigned to any real place. "also" lists what speech recognition was seen to write.
+[[areas]]
+id = "millrace"
+name = "Millrace"
+zip = "00411"
+also = ["Mill Rays"]
+[[areas]]
+id = "northgate"
+name = "Northgate"
+zip = "00412"
+[[areas]]
+id = "quarry-hill"
+name = "Quarry Hill"
+zip = "00413"
+[[areas]]
+id = "lakeside"
+name = "Lakeside"
+zip = "00414"
+[[areas]]
+id = "old-town"
+name = "Old Town"
+zip = "00415"
+
+# price_cents is what the front desk may say out loud. "from" marks a starting price.
+[[services]]
+id = "leak_repair"
+name = "leak repair"
+description = "Dripping tap, leaking pipe, sink, shower or toilet."
+skill = "plumbing"
+minutes = 90
+price_cents = 14500
+from = true
+[[services]]
+id = "drain_clearing"
+name = "drain clearing"
+description = "Blocked or slow sink, shower, toilet or main drain."
+skill = "plumbing"
+minutes = 60
+price_cents = 12500
+from = true
+[[services]]
+id = "water_heater"
+name = "water heater visit"
+description = "No hot water, a leaking or noisy water heater, replacement quote."
+skill = "heating"
+minutes = 90
+price_cents = 16500
+from = true
+[[services]]
+id = "heating_repair"
+name = "heating repair"
+description = "Furnace or boiler not working, no heat, strange noises."
+skill = "heating"
+minutes = 120
+price_cents = 17500
+from = true
+[[services]]
+id = "heating_tuneup"
+name = "heating tune-up"
+description = "Yearly furnace or boiler service."
+skill = "heating"
+minutes = 60
+price_cents = 11900
+from = false
+[[services]]
+id = "fixture_install"
+name = "fixture installation"
+description = "Fit a tap, toilet, shower head, garbage disposal or similar."
+skill = "plumbing"
+minutes = 120
+price_cents = 18500
+from = true
+
+[[fees]]
+id = "callout"
+name = "call-out fee"
+description = "Charged for every visit in office hours. It covers the first look at the problem."
+price_cents = 8900
+[[fees]]
+id = "emergency_callout"
+name = "emergency call-out fee"
+description = "Charged instead of the normal call-out fee for urgent visits outside office hours."
+price_cents = 18900
+
+[[technicians]]
+id = "dana"
+name = "Dana Whitlock"
+skills = ["plumbing", "heating"]
+days = ["mon", "tue", "wed", "thu", "fri"]
+hours = ["08:00", "17:00"]
+[[technicians]]
+id = "marcus"
+name = "Marcus Fell"
+skills = ["plumbing"]
+days = ["mon", "tue", "wed", "thu", "fri", "sat"]
+hours = ["08:00", "16:00"]
+[[technicians]]
+id = "priya"
+name = "Priya Nolan"
+skills = ["heating"]
+days = ["mon", "tue", "wed", "thu", "fri"]
+hours = ["09:00", "18:00"]
+[[technicians]]
+id = "tomas"
+name = "Tomas Reyes-Hart"
+skills = ["plumbing"]
+days = ["tue", "wed", "thu", "fri", "sat"]
+hours = ["09:00", "18:00"]
+[[technicians]]
+id = "june"
+name = "June Abara"
+skills = ["plumbing", "heating"]
+days = ["mon", "wed", "thu", "fri", "sat"]
+hours = ["08:00", "17:00"]
+[[technicians]]
+id = "oskar"
+name = "Oskar Lind"
+skills = ["heating"]
+days = ["mon", "tue", "thu", "fri"]
+hours = ["08:00", "17:00"]
+
+# Spoken word for word once an emergency is recognised. The model cannot change, delay or cancel these.
+# Wording follows public guidance: PHMSA (gas leaks: leave on foot, no switches, flames or phone inside, call 911
+# from a safe place) and CPSC (CO alarm: outside to fresh air, call 911, do not look for the source).
+[emergency.gas]
+label = "Possible gas leak"
+script = "That could be a gas leak, so please stop and listen. Leave the building right now, on foot, and take everyone with you. Don't touch any switches, don't light anything, and don't use your phone inside. Once you are well away from the building, call 911. I have sent an urgent alert to our on-call technician. If you are already outside, stay on the line and I will connect you."
+[emergency.carbon_monoxide]
+label = "Possible carbon monoxide"
+script = "That could be carbon monoxide, so please stop and listen. Go outside to fresh air right now and take everyone with you. Don't look for the source. Once you are outside, call 911. I have sent an urgent alert to our on-call technician. If you are already outside, stay on the line and I will connect you."
+[emergency.fire]
+label = "Fire, smoke or sparks"
+script = "If there is fire, smoke or sparks, leave the building right now and take everyone with you. Once you are outside, call 911. I have sent an urgent alert to our on-call technician. If you are already outside, stay on the line and I will connect you."
+[emergency.flood]
+label = "Burst pipe or flooding"
+script = "That sounds urgent. If you can reach it safely, turn off your main water valve. Stay away from water that is near outlets or electrical equipment. I have sent an urgent alert to our on-call technician, and I'm connecting you now."
