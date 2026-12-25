@@ -7,9 +7,9 @@ from fastapi.testclient import TestClient
 
 from frontdesk import records, seed
 from frontdesk.offline import OfflineModel
+from frontdesk.records import path_of
 from frontdesk.server import create_app
 from frontdesk.times import to_minutes
-from frontdesk.voice.recording import path_of
 from tests.conftest import dump
 
 

@@ -17,12 +17,13 @@ from frontdesk import engine, seed
 from frontdesk.engine import Conversation
 from frontdesk.facts import plain
 from frontdesk.offline import OfflineModel
+from frontdesk.records import path_of
 from frontdesk.session import Session
 from frontdesk.times import say_day, say_money, say_time
 from frontdesk.voice import HEAR_RATE, SAY_RATE
 from frontdesk.voice.call import VoiceCall, characters_heard, only_nodding
 from frontdesk.voice.listener import Listener
-from frontdesk.voice.recording import Recording, path_of
+from frontdesk.voice.recording import Recording
 from frontdesk.voice.speakable import Pronouncer, Unspeakable, in_words, sentences
 from tests.conftest import Script, dump, use
 

@@ -17,6 +17,7 @@ import time
 import wave
 from datetime import date
 from functools import lru_cache
+from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -120,9 +121,12 @@ def inbox(conn, business: Business) -> dict[str, Any]:
 
 def load_voice(business: Business):
     """The local speech models, or None when they are not installed or VOICE=off."""
+    libraries = ("numpy", "onnxruntime", "sherpa_onnx")  # looked for first: the text demo runs without them
+    if os.environ.get("VOICE", "").lower() == "off" or not all(map(find_spec, libraries)):
+        return None
     from .voice import local
 
-    if os.environ.get("VOICE", "").lower() == "off" or not local.available():
+    if not local.available():
         return None
     ears, mouth = local.LocalEars(), local.LocalMouth(business)
     ears.warm_up()

@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import subprocess
+import sys
 
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from frontdesk.config import ROOT
 from frontdesk.offline import OfflineModel
 from frontdesk.server import create_app
 from tests.conftest import spoken
@@ -180,3 +183,39 @@ def test_who_may_open_the_spoken_channel(client, db_path, business, tmp_path):
         for path in ("book/99", "book/-1", "nope/0", "book/x"):
             assert speaking.get(f"/api/voice/{path}.wav").status_code in (404, 422)
         assert client.get("/api/voice/book/0.wav").status_code == 404
+
+
+def test_the_text_demo_runs_without_the_speech_libraries(tmp_path):
+    """Most people start with requirements.txt alone. Here the libraries are hidden from a new interpreter."""
+    program = """
+import sys
+from importlib import machinery
+
+class Hidden(machinery.PathFinder):
+    @classmethod
+    def find_spec(cls, name, path=None, target=None):
+        if name.split(".")[0] in ("numpy", "onnxruntime", "sherpa_onnx"):
+            return None
+        return super().find_spec(name, path, target)
+
+sys.meta_path = [Hidden if f is machinery.PathFinder else f for f in sys.meta_path]
+from fastapi.testclient import TestClient
+from frontdesk.__main__ import app
+
+with TestClient(app(), base_url="http://127.0.0.1") as client:
+    assert client.get("/api/desk").json()["voice"] is False
+    with client.websocket_connect("ws://127.0.0.1/ws/conversation") as ws:
+        ws.send_json({"type": "start", "scene": "price"})
+        ws.receive_json(), ws.receive_json()
+        ws.send_json({"type": "say", "text": "How much is the call-out fee?"})
+        assert "$89" in str(ws.receive_json())
+    assert len(client.get("/api/calls").json()) == 1
+    assert client.post("/api/demo/reset").status_code == 200
+assert "numpy" not in sys.modules
+print("fine")
+"""
+    settings = {"PATH": "", "DATABASE_PATH": str(tmp_path / "desk.db"), "LLM_PROVIDER": "offline"}
+    run = subprocess.run(
+        [sys.executable, "-c", program], cwd=ROOT, env=settings, capture_output=True, text=True, timeout=60
+    )
+    assert run.stdout.endswith("fine\n"), run.stderr[-2000:]

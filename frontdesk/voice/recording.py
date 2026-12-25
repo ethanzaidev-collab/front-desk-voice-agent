@@ -7,15 +7,10 @@ from pathlib import Path
 
 import numpy as np
 
+from ..records import path_of
 from . import HEAR_RATE, SAY_RATE
 
 RATE = 16_000
-
-
-def path_of(folder: Path, call_id: str) -> Path:
-    if not call_id.isalnum():
-        raise ValueError("not a call id")
-    return folder / f"{call_id}.wav"
 
 
 class Recording:

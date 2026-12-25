@@ -19,6 +19,13 @@ from .identity import normalise_phone
 from .times import SystemClock, to_minutes
 
 
+def path_of(folder: Path, call_id: str) -> Path:
+    """Where the sound of a call is kept, if it was a spoken one."""
+    if not call_id.isalnum():
+        raise ValueError("not a call id")
+    return folder / f"{call_id}.wav"
+
+
 def recent(conn: sqlite3.Connection, folder: Path, limit: int = 12) -> list[dict[str, Any]]:
     rows = conn.execute(
         "SELECT c.*, (SELECT MAX(ms) FROM events WHERE call_id = c.id) AS length FROM calls c"
@@ -30,8 +37,6 @@ def recent(conn: sqlite3.Connection, folder: Path, limit: int = 12) -> list[dict
 
 
 def _head(row: sqlite3.Row, folder: Path) -> dict[str, Any]:
-    from .voice.recording import path_of
-
     return {
         "id": row["id"],
         "channel": row["channel"],
@@ -63,8 +68,6 @@ def one(conn: sqlite3.Connection, folder: Path, call_id: str) -> dict[str, Any] 
 
 def _drop_calls(conn: sqlite3.Connection, folder: Path, where: str, values: tuple) -> int:
     """Delete calls with everything that hangs on them: transcript, messages, tickets and the sound."""
-    from .voice.recording import path_of
-
     calls = [row["id"] for row in conn.execute(f"SELECT id FROM calls WHERE {where}", values)]  # noqa: S608
     for call in calls:
         path_of(folder, call).unlink(missing_ok=True)

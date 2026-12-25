@@ -1,0 +1,50 @@
+{
+ "processor": "AMD Ryzen 9 7950X 16-Core Processor",
+ "threads": 32,
+ "model": "offline stand-in (no language model)",
+ "last_sound_to_first_answer": {
+  "count": 87,
+  "p50_ms": 711,
+  "p95_ms": 1164,
+  "max_ms": 1230
+ },
+ "inside_the_server": {
+  "total": {
+   "count": 87,
+   "p50_ms": 677,
+   "p95_ms": 1156,
+   "max_ms": 1176
+  },
+  "waiting": {
+   "count": 87,
+   "p50_ms": 224,
+   "p95_ms": 224,
+   "max_ms": 704
+  },
+  "hearing": {
+   "count": 87,
+   "p50_ms": 113,
+   "p95_ms": 133,
+   "max_ms": 184
+  },
+  "thinking": {
+   "count": 87,
+   "p50_ms": 1,
+   "p95_ms": 4,
+   "max_ms": 7
+  },
+  "speaking": {
+   "count": 87,
+   "p50_ms": 340,
+   "p95_ms": 797,
+   "max_ms": 835
+  }
+ },
+ "cutting_in_to_stop": {
+  "count": 30,
+  "p50_ms": 607,
+  "p95_ms": 828,
+  "max_ms": 848
+ },
+ "turns_without_an_answer": []
+}
