@@ -1,0 +1,40 @@
+"""The state of one conversation. Only code writes to it; the model sees what the prompt and tool results show."""
+
+from __future__ import annotations
+
+import secrets
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any
+
+from .facts import FactBook
+from .times import Clock
+
+CHANNELS = ("web_chat", "browser_voice", "phone")
+
+
+@dataclass
+class Session:
+    channel: str
+    clock: Clock
+    caller_number: str | None = None  # from the line, never from what somebody says
+    call_id: str = field(default_factory=lambda: secrets.token_hex(8))
+    state: str = "active"  # active, transferred, ended
+    turn: int = 0
+    facts: FactBook = field(default_factory=FactBook)
+    done: set[str] = field(default_factory=set)  # book, move, cancel, message, transfer, emergency, verify
+    customer_id: int | None = None  # set only by a successful identity check
+    failed_verifications: int = 0
+    emergency: str | None = None
+    history: list[dict[str, Any]] = field(default_factory=list)  # what the model is shown
+    events: int = 0
+    started: datetime = field(init=False)
+
+    def __post_init__(self) -> None:
+        if self.channel not in CHANNELS:
+            raise ValueError(f"unknown channel: {self.channel}")
+        self.started = self.clock.now()
+
+    @property
+    def verified(self) -> bool:
+        return self.customer_id is not None

@@ -1,0 +1,66 @@
+"""Who is calling. The rules are here, not in the prompt, and the answer never says which part was wrong.
+
+On a phone line the number the call comes from is one factor and the name is the other. In web chat there is no such
+number, so a booking reference is needed on top of the phone number and the name.
+"""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+import unicodedata
+from difflib import SequenceMatcher
+
+_TITLES = {"mr", "mrs", "ms", "miss", "dr", "sir", "madam"}
+_CLOSE = 0.8  # speech recognition writes Marya for Maria; more different than that is a different name
+
+
+def tokens(name: str) -> list[str]:
+    folded = unicodedata.normalize("NFKD", name).casefold()
+    letters = "".join(c for c in folded if not unicodedata.combining(c))
+    return [t for t in re.findall(r"[a-z]+", letters.replace("'", "")) if t not in _TITLES]
+
+
+def _alike(a: str, b: str) -> bool:
+    return a == b or (min(len(a), len(b)) >= 4 and SequenceMatcher(None, a, b).ratio() >= _CLOSE)
+
+
+def same_name(said: str, on_file: str) -> bool:
+    """First name and last name must both match. A single name is never enough."""
+    heard, known = tokens(said), tokens(on_file)
+    if len(heard) < 2 or len(known) < 2 or len(heard) > 6:
+        return False
+    return _alike(heard[0], known[0]) and any(_alike(h, k) for h in heard[1:] for k in known[1:])
+
+
+def normalise_phone(raw: str | None) -> str | None:
+    """A US number as +1 and ten digits, or None if it is not one."""
+    digits = re.sub(r"\D", "", raw or "")
+    if len(digits) == 11 and digits[0] == "1":
+        digits = digits[1:]
+    return f"+1{digits}" if len(digits) == 10 and digits[0] not in "01" else None
+
+
+def normalise_reference(raw: str | None) -> str:
+    return re.sub(r"[^A-Z0-9]", "", (raw or "").upper())
+
+
+def find_customer(
+    conn: sqlite3.Connection, *, name: str, caller_number: str | None, phone: str | None, reference: str | None
+) -> int | None:
+    """The customer this caller has proved to be, or None.
+
+    caller_number comes from the phone line. phone is only what somebody typed or said, so it needs a reference.
+    """
+    if caller_number:
+        rows = conn.execute("SELECT id, name FROM customers WHERE phone = ? ORDER BY id", (caller_number,))
+    else:
+        number = normalise_phone(phone)
+        if not number or not reference:
+            return None
+        rows = conn.execute(
+            "SELECT DISTINCT c.id, c.name FROM customers c JOIN appointments a ON a.customer_id = c.id"
+            " WHERE c.phone = ? AND a.reference = ? ORDER BY c.id",
+            (number, normalise_reference(reference)),
+        )
+    return next((row["id"] for row in rows.fetchall() if same_name(name, row["name"])), None)
