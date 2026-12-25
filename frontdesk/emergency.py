@@ -119,6 +119,10 @@ _RULES: list[tuple[str, re.Pattern[str]]] = [
             )
             + r"(?=[^.]*\b(?:drip\w*|com(?:es|ing)|running|leak\w*|full|pool\w*)\b)",
         ),
+        (
+            "flood",
+            r"\b(?:drip|leak|com|run|seep)\w*\W+(?:down\W+)?(?:through|from|out of)\W+(?:the|my|our)\W+(?:\w+\W+)?(?:ceiling|light|lamp|outlet)\b",
+        ),
         ("flood", r"\bceiling\b(?:\W+\w+){0,3}\W+(?:collaps\w+|coming down|caving|sagging|bulging)\b"),
         (
             "flood",
