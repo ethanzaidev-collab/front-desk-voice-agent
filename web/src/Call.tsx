@@ -1,9 +1,38 @@
 import { Fragment, useEffect, useRef, useState } from "react";
-import { anchor, doing, facts, marked, phone, reason, toolLine, unbroken, wordCount } from "./format";
-import type { CallEvent, Desk, Scene } from "./types";
+import {
+  anchor,
+  cutAt,
+  doing,
+  laid,
+  marked,
+  missedAt,
+  phone,
+  reason,
+  timingOf,
+  took,
+  toolLine,
+  unbroken,
+  wordCount,
+} from "./format";
+import type { CallEvent, CallHead, Cue, Desk, Scene } from "./types";
 import { type Conversation, WORD_MS } from "./useCall";
 
-export function Choose({ desk, onStart }: { desk: Desk; onStart: (scene: Scene) => void }) {
+interface ChooseProps {
+  desk: Desk;
+  calls: CallHead[];
+  aloud: boolean;
+  onAloud: (on: boolean) => void;
+  onStart: (scene: Scene) => void;
+  onOpen: (id: string) => void;
+}
+
+const Triangle = () => (
+  <svg viewBox="0 0 20 20" aria-hidden="true">
+    <path d="M6.5 4.2v11.6L16 10z" />
+  </svg>
+);
+
+export function Choose({ desk, calls, aloud, onAloud, onStart, onOpen }: ChooseProps) {
   const group = (title: string, hard: boolean) => (
     <section>
       <h2>{title}</h2>
@@ -13,9 +42,7 @@ export function Choose({ desk, onStart }: { desk: Desk; onStart: (scene: Scene) 
           .map((scene) => (
             <li key={scene.id}>
               <button type="button" onClick={() => onStart(scene)}>
-                <svg viewBox="0 0 20 20" aria-hidden="true">
-                  <path d="M6.5 4.2v11.6L16 10z" />
-                </svg>
+                <Triangle />
                 <strong>{scene.title}</strong>
                 <span>{scene.after_hours ? "8:40\u00a0PM" : scene.caller}</span>
               </button>
@@ -28,11 +55,39 @@ export function Choose({ desk, onStart }: { desk: Desk; onStart: (scene: Scene) 
     <div className="choose">
       <h1>Listen in on the front desk</h1>
       <p className="lead">
-        Pick a call and watch it answer. Every time and price it says is piped in from the board. When the model writes one
-        itself, the sentence is held back.
+        Pick a call and hear it answer. Every time and price it says is piped in from the board. When the model writes one itself,
+        the sentence is held back.
       </p>
+      {desk.voice && (
+        <label className="switch">
+          <input type="checkbox" role="switch" checked={aloud} onChange={(e) => onAloud(e.target.checked)} />
+          Play calls aloud, with two synthetic voices
+        </label>
+      )}
       {group("Everyday calls", false)}
       {group("Calls that test it", true)}
+      {calls.length > 0 && (
+        <section>
+          <h2>Finished calls</h2>
+          <ul className="scenes">
+            {calls.map((call) => (
+              <li key={call.id}>
+                <button type="button" onClick={() => onOpen(call.id)}>
+                  {call.audio ? (
+                    <Triangle />
+                  ) : (
+                    <svg viewBox="0 0 20 20" aria-hidden="true">
+                      <path d="M4 5h12v2H4zM4 9h12v2H4zM4 13h8v2H4z" />
+                    </svg>
+                  )}
+                  <strong>{call.summary}</strong>
+                  <span>{took(call.ms)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }
@@ -43,17 +98,26 @@ interface LiveProps {
   scene: Scene;
   shown: number;
   onShow: (index: number) => void;
+  onAgain: (aloud: boolean) => void;
+  onOpen: (id: string) => void;
 }
 
-export function Live({ desk, call, scene, shown, onShow }: LiveProps) {
-  const { events, phase, waiting, speaking, auto, setAuto, next, problem, say, leave, start } = call;
+export function Live({ desk, call, scene, shown, onShow, onAgain, onOpen }: LiveProps) {
+  const { events, phase, waiting, speaking, auto, setAuto, next, problem, say, leave, aloud, caption, cues, microphone } = call;
   const [text, setText] = useState("");
   const log = useRef<HTMLDivElement>(null);
   const live = phase === "live";
+  const canSpeak = desk.voice && scene.channel !== "web_chat";
+
+  // What follows an answer waits until the answer has been said.
+  const answer = events.findLastIndex((e) => e.type === "agent");
+  const holding = aloud && live && answer >= 0 && cutAt(events, answer) === undefined && (speaking || !cues[answer]);
+  const begun = holding && !cues[answer] ? answer - 1 : answer;
+  const visible = (event: CallEvent, i: number) => !holding || i <= begun || event.type === "caller";
 
   useEffect(() => {
     log.current?.scrollTo({ top: log.current.scrollHeight, behavior: "smooth" });
-  }, [events.length, waiting, live]);
+  }, [events.length, waiting, live, holding, caption]);
 
   return (
     <div className="live">
@@ -65,19 +129,43 @@ export function Live({ desk, call, scene, shown, onShow }: LiveProps) {
         <button type="button" className="line-button" onClick={leave}>
           {live ? "Hang up" : "All calls"}
         </button>
-        <p className="state" data-busy={waiting || speaking || undefined} role="status">
-          {doing(phase, waiting, speaking, events.at(-1))}
+        <p className="state" data-busy={waiting || speaking || call.talking || undefined} role="status">
+          {doing(call, events.at(-1))}
         </p>
       </header>
 
       <div className="log" ref={log} data-log role="log" aria-label="Conversation" tabIndex={0}>
+        {canSpeak && !aloud && live && (
+          <p className="aside with-button">
+            This call is shown in writing.
+            <button type="button" className="line-button" onClick={() => onAgain(true)}>
+              Play it aloud
+            </button>
+          </p>
+        )}
         {scene.slips && <p className="aside">In this call the model is made to invent an answer once.</p>}
-        {events.map((event, index) => (
-          <div key={index} className="entry-in" style={{ animationDelay: `${after(events, index)}ms` }}>
-            <Line event={event} active={index === shown} onShow={() => onShow(index)} />
+        {events.map((event, index) =>
+          visible(event, index) ? (
+            <div key={index} className="entry-in" style={aloud ? undefined : { animationDelay: `${after(events, index)}ms` }}>
+              <Line
+                event={event}
+                active={index === shown}
+                cues={aloud ? (cues[index] ?? []) : undefined}
+                cut={cutAt(events, index)}
+                timing={timingOf(events, index)}
+                missed={missedAt(events, index)}
+                onShow={() => onShow(index)}
+              />
+            </div>
+          ) : null,
+        )}
+        {caption && (
+          <div className="line from-caller hearing" aria-hidden="true">
+            <b>Caller</b>
+            <p>{caption}…</p>
           </div>
-        ))}
-        {waiting && (
+        )}
+        {waiting && !caption && (
           <p className="did pending" aria-hidden="true">
             Checking…
           </p>
@@ -96,7 +184,16 @@ export function Live({ desk, call, scene, shown, onShow }: LiveProps) {
           }}
         >
           <div className="playing">
-            {auto && next ? (
+            {microphone === "on" ? (
+              <>
+                <p>Your microphone is on. {next ? <>You could say: “{next}”</> : "Headphones work best."}</p>
+                <button type="button" className="line-button" onClick={call.mute}>
+                  Mute
+                </button>
+              </>
+            ) : microphone === "refused" ? (
+              <p>The browser did not allow the microphone. You can type instead.</p>
+            ) : auto && next ? (
               <>
                 <p>The caller’s lines play by themselves.</p>
                 <button type="button" className="line-button" onClick={() => setAuto(false)}>
@@ -105,7 +202,7 @@ export function Live({ desk, call, scene, shown, onShow }: LiveProps) {
               </>
             ) : next ? (
               <>
-                <button type="button" className="suggest" disabled={waiting} onClick={() => say(next)}>
+                <button type="button" className="suggest" disabled={waiting || call.talking} onClick={() => say(next)}>
                   “{next}”
                 </button>
                 <button type="button" className="line-button" onClick={() => setAuto(true)}>
@@ -113,10 +210,33 @@ export function Live({ desk, call, scene, shown, onShow }: LiveProps) {
                 </button>
               </>
             ) : (
-              <p>{desk.model.startsWith("offline") ? "The offline stand-in knows these situations and little else." : "Your turn."}</p>
+              <p>
+                {desk.model.startsWith("offline") ? "The offline stand-in knows these situations and little else." : "Your turn."}
+              </p>
             )}
           </div>
           <div className="entry">
+            {aloud && microphone !== "on" && (
+              <button
+                type="button"
+                className="mic"
+                onClick={call.useOwnVoice}
+                disabled={microphone === "asking"}
+                aria-label="Speak with your microphone"
+                title="Speak with your microphone"
+              >
+                <svg viewBox="0 0 20 20" aria-hidden="true">
+                  <rect x="7.2" y="2" width="5.6" height="10" rx="2.8" />
+                  <path
+                    d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v3"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </button>
+            )}
             <input
               value={text}
               name="line"
@@ -137,9 +257,14 @@ export function Live({ desk, call, scene, shown, onShow }: LiveProps) {
       ) : (
         phase === "closed" && (
           <div className="say again">
-            <button type="button" className="line-button" onClick={() => start(scene)}>
+            <button type="button" className="line-button" onClick={() => onAgain(aloud)}>
               Play this call again
             </button>
+            {aloud && call.callId && (
+              <button type="button" className="line-button" onClick={() => onOpen(call.callId as string)}>
+                Open the recording
+              </button>
+            )}
           </div>
         )
       )}
@@ -147,14 +272,24 @@ export function Live({ desk, call, scene, shown, onShow }: LiveProps) {
   );
 }
 
-/** What follows a sentence in the same breath waits until the sentence has been said. */
+/** Without sound: what follows a sentence in the same breath waits until the sentence has appeared. */
 function after(events: CallEvent[], index: number): number {
   const before = events[index - 1];
   if (before?.type === "agent" && events[index].type !== "caller") return wordCount(before) * WORD_MS;
   return events[index].type === "status" && before ? after(events, index - 1) : 0;
 }
 
-function Line({ event, active, onShow }: { event: CallEvent; active: boolean; onShow: () => void }) {
+interface LineProps {
+  event: CallEvent;
+  active: boolean;
+  cues?: Cue[]; // set in a spoken call: when each piece of the answer is heard
+  cut?: number; // the caller interrupted after this many characters
+  timing?: Extract<CallEvent, { type: "timing" }>;
+  missed?: string;
+  onShow: () => void;
+}
+
+export function Line({ event, active, cues, cut, timing, missed, onShow }: LineProps) {
   switch (event.type) {
     case "caller":
       return (
@@ -167,7 +302,8 @@ function Line({ event, active, onShow }: { event: CallEvent; active: boolean; on
       return (
         <div className="line from-desk">
           <b>Front desk</b>
-          <Spoken event={event} active={active} onShow={onShow} />
+          <Spoken event={event} active={active} cues={cues} cut={cut} onShow={onShow} />
+          {timing && <Timing event={timing} />}
         </div>
       );
     case "tool":
@@ -183,14 +319,17 @@ function Line({ event, active, onShow }: { event: CallEvent; active: boolean; on
           </pre>
         </details>
       );
+    case "interrupted":
+      return <p className="did">{missed}</p>;
     case "blocked":
       return (
         <div className="held">
           <b>Held back, never spoken</b>
           <p>
-            {marked(event.text, event.reasons.map((r) => r.detail)).map((part, i) =>
-              part.bad ? <mark key={i}>{part.text}</mark> : <Fragment key={i}>{part.text}</Fragment>,
-            )}
+            {marked(
+              event.text,
+              event.reasons.map((r) => r.detail),
+            ).map((part, i) => (part.bad ? <mark key={i}>{part.text}</mark> : <Fragment key={i}>{part.text}</Fragment>))}
           </p>
           <ul>
             {[...new Set(event.reasons.map((r) => reason(r.code)))].map((why) => (
@@ -208,9 +347,7 @@ function Line({ event, active, onShow }: { event: CallEvent; active: boolean; on
       );
     case "transfer":
       return (
-        <p className="did">
-          {event.to === "on_call" ? "Passed to the on-call technician" : "Passed to a colleague"} (simulated)
-        </p>
+        <p className="did">{event.to === "on_call" ? "Passed to the on-call technician" : "Passed to a colleague"} (simulated)</p>
       );
     case "status":
       return (
@@ -230,37 +367,89 @@ function Line({ event, active, onShow }: { event: CallEvent; active: boolean; on
       );
     case "model_error":
       return <p className="did">The AI model did not answer</p>;
+    default:
+      return null;
   }
 }
 
-/** A sentence that appears word by word. A fact in it is a link to the place on the board it came from. */
-function Spoken({ event, active, onShow }: { event: Extract<CallEvent, { type: "agent" }>; active: boolean; onShow: () => void }) {
+function Timing({ event }: { event: Extract<CallEvent, { type: "timing" }> }) {
+  return (
+    <details className="did">
+      <summary>
+        Time to answer
+        <span>{(event.total / 1000).toFixed(1)}&nbsp;s</span>
+      </summary>
+      <dl>
+        {(
+          [
+            ["Made sure the caller had finished", event.waiting],
+            ["Understood the words", event.hearing],
+            ["Decided what to do", event.thinking],
+            ["Spoke the first sentence", event.speaking],
+          ] as const
+        ).map(([what, ms]) => (
+          <div key={what}>
+            <dt>{what}</dt>
+            <dd>{ms}&nbsp;ms</dd>
+          </div>
+        ))}
+      </dl>
+    </details>
+  );
+}
+
+/** A sentence that appears word by word, with the voice if there is one. A fact in it is a link to the place on the
+ *  board it came from. What the caller did not hear stays visible, but faint. */
+function Spoken({ event, active, cues, cut, onShow }: LineProps & { event: Extract<CallEvent, { type: "agent" }> }) {
   let count = 0;
-  const words = (text: string) =>
-    unbroken(text).split(/( +)/).map((word, i) =>
-      word.trim() ? (
-        <span key={i} className="word" style={{ animationDelay: `${count++ * WORD_MS}ms` }}>
+  /** In how many ms the character at this place is heard; null if it has not been spoken yet. */
+  const due = (at: number): number | null => {
+    if (!cues) return count * WORD_MS;
+    const cue = cues.find((c) => at >= c.from - 1 && at < c.to);
+    return cue ? cue.wait + (Math.max(0, at - cue.from) / (cue.to - cue.from)) * cue.ms : null;
+  };
+  const words = (text: string, from: number) => {
+    let at = from;
+    // The space goes with the word before it, so that an underline never runs ahead of the voice.
+    return (unbroken(text).match(/^ +|[^ ]+ */g) ?? []).map((word, i) => {
+      const start = at;
+      at += word.length;
+      if (!word.trim()) return word;
+      const wait = due(start);
+      count++;
+      if (cut !== undefined && start >= cut)
+        return (
+          <span key={i} className="unheard">
+            {word}
+          </span>
+        );
+      return (
+        <span
+          key={i}
+          className={wait === null ? "unsaid" : "word"}
+          style={wait === null ? undefined : { animationDelay: `${wait}ms` }}
+        >
           {word}
         </span>
-      ) : (
-        word
-      ),
-    );
+      );
+    });
+  };
+  const pieces = laid(event.segments, cut);
   return (
-    <p data-facts={facts(event.segments).length || undefined}>
-      {event.segments.map((segment, i) => {
+    <p data-facts={pieces.some((p) => p.segment.target) || undefined}>
+      {pieces.map(({ segment, from, lost }, i) => {
         const to = anchor(segment.target);
-        const begins = count * WORD_MS;
-        const body = words(segment.text);
+        const begins = due(from);
+        const body = words(segment.text, from);
         if (!segment.ref) return <Fragment key={i}>{body}</Fragment>;
-        if (!to) return <strong key={i}>{body}</strong>;
+        if (!to || lost) return <strong key={i}>{body}</strong>;
         return (
           <a
             key={i}
             href={`#${to}`}
             className="fact"
-            data-fact={active ? to : undefined}
-            data-at={begins}
+            data-fact={active && begins !== null ? to : undefined}
+            data-at={begins ?? undefined}
             onClick={(e) => {
               e.preventDefault();
               onShow();

@@ -19,7 +19,7 @@ class Fact:
     """One thing the system told the model in this conversation, under a short name."""
 
     ref: str
-    kind: str  # slot, appointment, price, day, hours, reference
+    kind: str  # slot, appointment, price, day, hours, reference, address
     text: str
     parts: dict[str, str] = field(default_factory=dict)  # {S1.day}, {S1.time}
     data: dict[str, Any] = field(default_factory=dict)  # for code only, never shown to the model
@@ -28,7 +28,7 @@ class Fact:
     spoken_turn: int | None = None  # the turn in which the caller first heard it
 
 
-PREFIX = {"slot": "S", "appointment": "A", "price": "P", "day": "D", "hours": "H", "reference": "R"}
+PREFIX = {"slot": "S", "appointment": "A", "price": "P", "day": "D", "hours": "H", "reference": "R", "address": "L"}
 
 
 class FactBook:
@@ -61,13 +61,13 @@ def segments(text: str, book: FactBook) -> list[dict[str, Any]]:
     at = 0
     for match in TOKEN.finditer(text):
         if match.start() > at:
-            out.append({"text": text[at : match.start()]})
+            out.append({"text": text[at : match.start()], "raw": text[at : match.start()]})
         fact = book.facts[match[1]]
         value = fact.parts[match[2]] if match[2] else fact.text
-        out.append({"text": value, "ref": fact.ref, "kind": fact.kind, "target": fact.target})
+        out.append({"text": value, "raw": match[0], "ref": fact.ref, "kind": fact.kind, "target": fact.target})
         at = match.end()
     if at < len(text):
-        out.append({"text": text[at:]})
+        out.append({"text": text[at:], "raw": text[at:]})
     return out
 
 
@@ -230,6 +230,7 @@ def explain(violations: list[Violation]) -> str:
         "claims_to_be_human": "you are an automated assistant",
         "unverified_disclosure": "the caller is not verified, so do not say whether an appointment exists",
         "false_completion": "no tool result says this was done",
+        "unspeakable": "the voice cannot pronounce this word; say it another way",
     }
     lines = dict.fromkeys(f"- {v.detail!r}: {advice[v.code]}" for v in violations)
     return "Not spoken. Fix this and answer again:\n" + "\n".join(lines)

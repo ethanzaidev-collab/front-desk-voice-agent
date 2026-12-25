@@ -40,6 +40,12 @@ DANGER = {
         "I can smell something burning near the furnace",
         "the boiler started smoking",
         "I see flames",
+        "Fire!",
+        "Help, fire!",
+        "It's a fire, please help",
+        "There's a fire in the kitchen",
+        "there is an electrical fire",
+        "I put out a fire under the boiler",
     ],
     "flood": [
         "a pipe burst in the basement",
@@ -70,6 +76,9 @@ Can you fit a new gas stove
 I want to cancel my visit
 The drain smells bad
 Do you install smoke detectors
+We have a fire place that needs a check
+There is a fire alarm test on Monday
+Can you fire up the furnace
 The fireplace looks great but the heating is off
 It's not an emergency
 What are your opening hours

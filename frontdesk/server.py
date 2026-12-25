@@ -9,26 +9,32 @@ authentication before anybody else can reach it.
 from __future__ import annotations
 
 import asyncio
+import io
 import json
 import logging
 import os
+import time
+import wave
 from datetime import date
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import seed
+from . import records, seed
 from .config import ROOT, WEEKDAYS, Business, load_business
 from .db import connect
 from .engine import Conversation
 from .llm import LLM, get_llm
 from .scenes import SCENES, SlipOnce
 from .session import Session
-from .times import DemoClock, day_bounds, say_money, to_local
+from .telephony import Line, RelayCall
+from .times import DemoClock, SystemClock, day_bounds, say_money, to_local, to_minutes
 from .tools import hours_text
 
 log = logging.getLogger(__name__)
@@ -112,12 +118,35 @@ def inbox(conn, business: Business) -> dict[str, Any]:
     }
 
 
-def create_app(db_path: Path | str | None = None, business: Business | None = None, llm: LLM | None = None) -> FastAPI:
+def load_voice(business: Business):
+    """The local speech models, or None when they are not installed or VOICE=off."""
+    from .voice import local
+
+    if os.environ.get("VOICE", "").lower() == "off" or not local.available():
+        return None
+    ears, mouth = local.LocalEars(), local.LocalMouth(business)
+    ears.warm_up()
+    mouth.warm_up()
+    return ears, mouth
+
+
+def create_app(
+    db_path: Path | str | None = None,
+    business: Business | None = None,
+    llm: LLM | None = None,
+    voice: tuple[Any, Any] | None = None,
+    recordings: Path | str | None = None,
+    line: Line | None = None,
+) -> FastAPI:
     business = business or load_business(os.environ.get("BUSINESS_CONFIG") or ROOT / "config" / "business.toml")
     path = Path(db_path or os.environ.get("DATABASE_PATH") or ROOT / "data" / "frontdesk.db")
     llm = llm or get_llm()
+    recordings = Path(recordings or os.environ.get("RECORDINGS_PATH") or path.parent / "recordings")
     if not path.exists():
         seed.create(path, business).close()
+    conn = connect(path)
+    records.purge(conn, recordings, business, to_minutes(SystemClock().now()))
+    conn.close()
 
     app = FastAPI(title="Front desk", docs_url=None, redoc_url=None, openapi_url=None)
     hosts = os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1,testserver").split(",")
@@ -150,6 +179,7 @@ def create_app(db_path: Path | str | None = None, business: Business | None = No
         return {
             "company": business.name,
             "model": llm.name,
+            "voice": voice is not None,
             "today": business.demo_open_at.date().isoformat(),
             "now": business.demo_open_at.hour * 60 + business.demo_open_at.minute,
             "open_days": sorted(business.hours),
@@ -167,6 +197,7 @@ def create_app(db_path: Path | str | None = None, business: Business | None = No
                     "after_hours": s.after_hours,
                     "slips": s.slips,
                     "hard": s.hard,
+                    "cuts_in": s.cuts_in,
                 }
                 for s in SCENES.values()
             ],
@@ -180,62 +211,201 @@ def create_app(db_path: Path | str | None = None, business: Business | None = No
     def get_inbox() -> dict[str, Any]:
         return query(lambda conn: inbox(conn, business))
 
+    @app.get("/api/calls")
+    def calls() -> list[dict[str, Any]]:
+        return query(lambda conn: records.recent(conn, recordings))
+
+    @app.get("/api/calls/{call_id}")
+    def call_record(call_id: str) -> dict[str, Any]:
+        found = query(lambda conn: records.one(conn, recordings, call_id)) if call_id.isalnum() else None
+        if found is None:
+            raise HTTPException(404)
+        return found
+
+    @app.get("/api/calls/{call_id}/sound.wav")
+    def call_sound(call_id: str) -> FileResponse:
+        sound = recordings / f"{call_id}.wav"
+        if not call_id.isalnum() or not sound.is_file():
+            raise HTTPException(404)
+        return FileResponse(sound, media_type="audio/wav")
+
     @app.post("/api/demo/reset")
     def reset(request: Request) -> dict[str, str]:
         if not same_origin(request.headers):
             raise HTTPException(403, "wrong origin")
         state["generation"] += 1
         query(lambda conn: seed.rebuild(conn, business))
+        for sound in recordings.glob("*.wav") if recordings.is_dir() else ():
+            sound.unlink(missing_ok=True)
         return {"status": "reset"}
+
+    def open_call(scene, sound: bool) -> Conversation:
+        clock = DemoClock(business.demo_closed_at if scene.after_hours else business.demo_open_at)
+        session = Session(scene.channel, clock, scene.number)
+        model = SlipOnce(llm) if scene.slips else llm
+        unsayable = voice[1].missing if sound else None
+        return Conversation(business, connect(path), session, model, unsayable, recorded=sound and business.keep_audio)
 
     @app.websocket("/ws/conversation")
     async def conversation(socket: WebSocket) -> None:
+        """A conversation in writing."""
         if not same_origin(socket.headers):
             await socket.close(code=1008)
             return
         await socket.accept()
-        conn = talk = None
-        generation = state["generation"]
+        talk, generation = None, state["generation"]
         try:
             while True:
                 message = _message(await socket.receive_text())
                 if message is None:
                     await socket.send_json({"type": "error", "text": "That message could not be read."})
-                    continue
-                if generation != state["generation"]:
+                elif generation != state["generation"]:
                     await socket.send_json({"type": "error", "text": "The demo was reset. Start a new call."})
                     break
-                if message["type"] == "start" and talk is None:
+                elif message["type"] == "start" and talk is None:
                     scene = SCENES.get(str(message.get("scene")))
                     if scene is None:
                         await socket.send_json({"type": "error", "text": "There is no such call."})
                         continue
-                    conn = connect(path)
-                    clock = DemoClock(business.demo_closed_at if scene.after_hours else business.demo_open_at)
-                    session = Session(scene.channel, clock, scene.number)
-                    talk = Conversation(business, conn, session, SlipOnce(llm) if scene.slips else llm)
+                    talk = open_call(scene, sound=False)
                     events = await asyncio.to_thread(talk.start)
-                    await socket.send_json({"type": "started", "call": session.call_id})
+                    await socket.send_json({"type": "started", "call": talk.session.call_id})
+                    await socket.send_json({"type": "events", "events": events})
                 elif message["type"] == "say" and talk is not None:
                     events = await asyncio.to_thread(talk.turn, str(message.get("text", "")))
+                    await socket.send_json({"type": "events", "events": events})
                 else:
                     await socket.send_json({"type": "error", "text": "Start a call first."})
-                    continue
-                await socket.send_json({"type": "events", "events": events})
         except WebSocketDisconnect:
             pass
         finally:
             # Not in a thread: this also runs when the task is cancelled, and the connection must stay open for it.
-            if talk is not None and generation == state["generation"]:
-                talk.hang_up()
-            if conn is not None:
-                conn.close()
+            if talk is not None:
+                if generation == state["generation"]:
+                    talk.hang_up()
+                talk.conn.close()
+
+    @app.websocket("/ws/voice")
+    async def spoken(socket: WebSocket, scene: str = "") -> None:
+        """A conversation out loud. See voice/call.py for the messages."""
+        if voice is None or scene not in SCENES or not same_origin(socket.headers):
+            await socket.close(code=1008)
+            return
+        from .voice.call import VoiceCall
+        from .voice.recording import Recording
+
+        await socket.accept()
+        generation, talk = state["generation"], open_call(SCENES[scene], sound=True)
+        keep = Recording(recordings, talk.session.call_id) if business.keep_audio else None
+        call = VoiceCall(talk, *voice, socket.send_json, socket.send_bytes, keep)
+        try:
+            await socket.send_json({"type": "started", "call": talk.session.call_id})
+            await call.start()
+            while generation == state["generation"]:
+                packet = await socket.receive()
+                if packet["type"] == "websocket.disconnect":
+                    break
+                if packet.get("bytes") is not None:
+                    await call.audio(packet["bytes"])
+                elif message := _message(packet.get("text") or ""):
+                    if message["type"] == "say":
+                        await call.typed(str(message.get("text", "")))
+                    else:
+                        await call.message(message)
+        except (WebSocketDisconnect, RuntimeError):  # the browser went away while we were sending
+            pass
+        finally:
+            await call.close(record=generation == state["generation"])
+            talk.conn.close()
+
+    if line:
+        _phone_routes(app, line, business, lambda session: Conversation(business, connect(path), session, llm))
+
+    @lru_cache(maxsize=64)
+    def caller_line(scene: str, number: int) -> bytes:
+        audio = voice[1].say(SCENES[scene].lines[number], SCENES[scene].voice)
+        out = io.BytesIO()
+        with wave.open(out, "wb") as file:
+            file.setnchannels(1)
+            file.setsampwidth(2)
+            file.setframerate(24_000)
+            file.writeframes((audio.clip(-1, 1) * 32767).astype("<i2").tobytes())
+        return out.getvalue()
+
+    @app.get("/api/voice/{scene}/{number}.wav")
+    def spoken_line(scene: str, number: int) -> Response:
+        """A line of a demo caller, spoken by a synthetic voice."""
+        if voice is None or scene not in SCENES or not 0 <= number < len(SCENES[scene].lines):
+            raise HTTPException(404)
+        return Response(caller_line(scene, number), media_type="audio/wav")
 
     if WEB.is_dir():
         app.mount("/", StaticFiles(directory=WEB, html=True), name="web")
     else:
         log.warning("web/dist is missing: run `npm ci && npm run build` in web/")
     return app
+
+
+def _phone_routes(app: FastAPI, line: Line, business: Business, open_call) -> None:
+    """What Twilio calls. Everything without its signature is turned away."""
+
+    def is_open() -> bool:
+        return business.is_open(SystemClock().now())
+
+    @app.post("/twilio/voice")
+    async def answer(request: Request) -> Response:
+        if line.form(await _body(request), request.headers.get("x-twilio-signature"), "/twilio/voice") is None:
+            raise HTTPException(403)
+        return Response(line.answer(), media_type="text/xml")
+
+    @app.post("/twilio/after")
+    async def after(request: Request) -> Response:
+        form = line.form(await _body(request), request.headers.get("x-twilio-signature"), "/twilio/after")
+        if form is None:
+            raise HTTPException(403)
+        return Response(line.after(form, is_open()), media_type="text/xml")
+
+    @app.websocket("/twilio/relay")
+    async def relay(socket: WebSocket) -> None:
+        if not line.signed(socket.headers.get("x-twilio-signature"), f"{line.ws}/twilio/relay"):
+            await socket.close(code=1008)
+            return
+        await socket.accept()
+        inbox: asyncio.Queue[tuple[float, str] | None] = asyncio.Queue(maxsize=200)
+
+        async def read() -> None:
+            """Messages are stamped as they arrive, also while an answer is being worked out."""
+            try:
+                while True:
+                    await inbox.put((time.monotonic(), await socket.receive_text()))
+            except (WebSocketDisconnect, RuntimeError):
+                await inbox.put(None)
+
+        call = RelayCall(lambda number: open_call(Session("phone", SystemClock(), number)), socket.send_json)
+        reader = asyncio.create_task(read())
+        try:
+            while item := await inbox.get():
+                arrived, raw = item
+                message = _message(raw)
+                if message and not await call.message(message, arrived):
+                    break
+        except (WebSocketDisconnect, RuntimeError):  # the caller hung up while we were sending
+            pass
+        finally:
+            reader.cancel()
+            if call.conversation is not None:
+                call.conversation.hang_up()
+                call.conversation.conn.close()
+
+
+async def _body(request: Request) -> bytes:
+    """At most 64 KB; Twilio sends far less."""
+    body = b""
+    async for part in request.stream():
+        body += part
+        if len(body) > 65_536:
+            raise HTTPException(413)
+    return body
 
 
 def _message(raw: str) -> dict[str, Any] | None:

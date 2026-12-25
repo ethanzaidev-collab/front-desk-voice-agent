@@ -1,0 +1,280 @@
+"""One spoken conversation: listening, answering, and stopping when the caller cuts in.
+
+The text engine does not know it is on a voice line. This class feeds it finished utterances, says its answers sentence
+by sentence, and reports back how much of each answer the caller really heard.
+
+Messages to the client (JSON, each "speech" is followed by one binary message with 16-bit audio at 24 kHz):
+    events, caption, speech {id, from, to, ms, last}, duck, unduck, stop
+Messages from the client: binary 16-bit audio at 16 kHz, and JSON
+    done {id}            everything up to sentence id was played
+    stopped {id, ms}     playback stopped ms into sentence id
+"""
+
+from __future__ import annotations
+
+import asyncio
+import re
+import time
+from collections.abc import Awaitable, Callable
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from typing import Any
+
+import numpy as np
+
+from ..engine import Conversation, Event
+from ..facts import plain
+from . import SAY_RATE, Ears, Mouth
+from .listener import Heard, Listener
+from .recording import Recording
+from .speakable import sentences
+
+# Sounds people make to show they are listening. They do not take the turn.
+_NODDING = {
+    "uh",
+    "huh",
+    "uhhuh",
+    "mhm",
+    "mm",
+    "mmhmm",
+    "hmm",
+    "hm",
+    "ah",
+    "oh",
+    "okay",
+    "ok",
+    "yeah",
+    "yep",
+    "right",
+    "sure",
+}
+CUTS_IN_AFTER_MS = 800  # speech this long is an interruption even before the first word is recognised
+EAGER_MS = 1500  # "yeah" this close to the end of a question is the answer to it, not a sign of listening
+MARGIN_MS = 150  # a word counts as heard only if this much was played after it
+
+
+def only_nodding(text: str, unfinished: bool = False) -> bool:
+    """Nothing but sounds of listening. In a live caption the last word may still be growing into one."""
+    words = re.findall(r"[a-z]+", text.lower().replace("-", ""))
+    if len(words) > 3 or not all(word in _NODDING for word in words[:-1]):
+        return False
+    return not words or words[-1] in _NODDING or (unfinished and any(n.startswith(words[-1]) for n in _NODDING))
+
+
+@dataclass
+class Sentence:
+    id: int
+    start: int  # characters of the answer
+    end: int
+    ms: float
+
+
+class VoiceCall:
+    def __init__(
+        self,
+        conversation: Conversation,
+        ears: Ears,
+        mouth: Mouth,
+        send_json: Callable[[dict[str, Any]], Awaitable[None]],
+        send_audio: Callable[[bytes], Awaitable[None]],
+        recording: Recording | None = None,
+    ) -> None:
+        conversation.session.confirms_playback = True
+        self.conversation = conversation
+        self.listener = Listener(ears)
+        self.mouth = mouth
+        self.send_json, self.send_audio = send_json, send_audio
+        self.recording = recording
+        # One thread each. Audio has to stay in order, and everything that touches the conversation (and through it the
+        # database) has to happen one after the other.
+        self._ear, self._mind, self._throat = (ThreadPoolExecutor(1) for _ in range(3))
+        self._ids = 0
+        self._sent: list[Sentence] = []
+        self._all_sent = False
+        self._done = 0
+        self._speaking = False
+        self._answering = False  # an answer is being worked out or said
+        self._interruptible = True
+        self._answer = 0  # which answer is current; an older one stops talking when this moves on
+        self._stopped: asyncio.Future[tuple[int, float]] | None = None
+        self._tasks: set[asyncio.Task] = set()
+        self._settling: asyncio.Task | None = None
+        self._silence_began = 0.0
+        self._nod: tuple[float, Heard] | None = None
+        self._floor = asyncio.Event()  # set while the caller is not talking
+        self._floor.set()
+
+    # --- in ----------------------------------------------------------------------------------------------------
+
+    async def start(self) -> None:
+        self._spawn(self._respond(self.conversation.start))
+
+    async def audio(self, data: bytes) -> None:
+        """A piece of the caller's audio, as it arrives."""
+        samples = np.frombuffer(data[: len(data) // 2 * 2], "<i2").astype(np.float32) / 32768
+        if self.recording:
+            self.recording.caller(self.conversation.elapsed_ms(), samples)
+        for heard in await asyncio.get_running_loop().run_in_executor(self._ear, self.listener.feed, samples):
+            await self._on(heard)
+
+    async def typed(self, text: str) -> None:
+        """The caller wrote instead of speaking."""
+        if text.strip() and self.conversation.session.state == "active":
+            self._silence_began = time.perf_counter()
+            await self._cut()
+            self._spawn(self._respond(self.conversation.turn, Heard("end", text)))
+
+    async def message(self, message: dict[str, Any]) -> None:
+        """What the client says about playback. It is not trusted with more than what was really sent."""
+        kind, number = message.get("type"), message.get("id")
+        if not isinstance(number, int):
+            return
+        if kind == "done":
+            self._done = number
+            await self._finished_speaking()
+        elif kind == "stopped" and self._stopped and not self._stopped.done():
+            ms = message.get("ms")
+            self._stopped.set_result((number, min(ms, 1e9) if isinstance(ms, int | float) else 0))
+
+    async def close(self, record: bool = True) -> None:
+        for task in list(self._tasks):
+            task.cancel()
+        self._ear.shutdown(wait=False, cancel_futures=True)
+        self._throat.shutdown(wait=False, cancel_futures=True)
+        self._mind.shutdown(wait=True)  # a tool that has started finishes; then the record is closed
+        if record:
+            self.conversation.hang_up()
+            if self.recording:
+                self.recording.save()
+
+    # --- turn taking -------------------------------------------------------------------------------------------
+
+    def _spawn(self, work) -> asyncio.Task:
+        task = asyncio.create_task(work)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+        return task
+
+    async def _think(self, step: Callable[..., list[Event]], *args: Any, **more: Any) -> list[Event]:
+        """Run a step of the conversation. What it did is reported even if nobody waits for the answer any more."""
+        events = await asyncio.get_running_loop().run_in_executor(self._mind, lambda: step(*args, **more))
+        if events:
+            await self.send_json({"type": "events", "events": events})
+        return events
+
+    async def _finished_speaking(self) -> None:
+        if self._speaking and self._all_sent and self._sent and self._done == self._sent[-1].id:
+            self._speaking = self._answering = False
+            await self._think(self.conversation.played, None)
+            nod, self._nod = self._nod, None
+            if nod and time.perf_counter() - nod[0] < EAGER_MS / 1000 and self.conversation.session.state == "active":
+                self._spawn(self._respond(self.conversation.turn, nod[1]))
+
+    async def _on(self, heard: Heard) -> None:
+        if heard.type == "start":
+            self._floor.clear()
+        if heard.type == "end":
+            self._floor.set()
+            self._silence_began = time.perf_counter() - (heard.silence_ms + heard.recognised_ms) / 1000
+        if self.conversation.session.state != "active" or (self._speaking and not self._interruptible):
+            return  # a safety text is said to the end
+        if heard.type == "start":
+            if self._speaking:
+                await self.send_json({"type": "duck"})
+        elif heard.type == "words":
+            await self.send_json({"type": "caption", "text": heard.text})
+            if self._speaking and (not only_nodding(heard.text, unfinished=True) or heard.speech_ms > CUTS_IN_AFTER_MS):
+                await self._cut()
+        elif heard.text and not (self._answering and only_nodding(heard.text)):
+            await self._cut()
+            await self.send_json({"type": "caption", "text": ""})
+            self._spawn(self._respond(self.conversation.turn, heard))
+        else:
+            if heard.text and self._speaking:
+                self._nod = (time.perf_counter(), heard)
+            await self.send_json({"type": "caption", "text": ""})
+            await self.send_json({"type": "unduck"})
+
+    async def _cut(self) -> None:
+        """Stop talking, and find out how much was heard."""
+        self._answer += 1
+        if not self._speaking:
+            return
+        self._speaking = False
+        self._stopped = asyncio.get_running_loop().create_future()
+        await self.send_json({"type": "stop"})
+        if self.recording:
+            self.recording.cut(self.conversation.elapsed_ms())
+        self._settling = self._spawn(self._settle(self._stopped, list(self._sent)))
+
+    async def _settle(self, stopped: asyncio.Future[tuple[int, float]], sent: list[Sentence]) -> None:
+        try:
+            number, ms = await asyncio.wait_for(stopped, 1.0)
+        except TimeoutError:
+            number, ms = 0, 0.0  # no answer: assume that nothing was heard
+        await self._think(self.conversation.played, characters_heard(sent, number, ms))
+
+    # --- out ---------------------------------------------------------------------------------------------------
+
+    async def _respond(self, step: Callable[..., list[Event]], heard: Heard | None = None) -> None:
+        self._answer += 1
+        mine = self._answer
+        self._answering = True
+        if self._settling:
+            await self._settling  # what was heard has to be known before the caller's next words count
+        began = time.perf_counter()
+        if heard and heard.speech_ms:
+            ago = heard.speech_ms + heard.silence_ms + heard.recognised_ms
+            at = max(0, self.conversation.elapsed_ms() - round(ago))
+            await self._think(self.conversation.note, "spoke", at=at, ms=heard.speech_ms)
+        events = await self._think(step, *([heard.text, heard.others] if heard else []))
+        decided = time.perf_counter()
+        answer = next((e for e in events if e["type"] == "agent"), None)
+        if mine != self._answer and not (answer and not answer["interruptible"]):
+            return  # the caller has gone on talking; only a safety text is said anyway
+        if answer is None:
+            self._answering = False
+            return
+        mine = self._answer
+        self._interruptible = answer["interruptible"]
+        self._nod = None
+        text = plain(answer["segments"])
+        self._sent, self._all_sent, spans = [], False, sentences(text)
+        for index, (start, end) in enumerate(spans):
+            audio = await asyncio.get_running_loop().run_in_executor(self._throat, self.mouth.say, text[start:end])
+            if index == 0 and self._interruptible:
+                await self._floor.wait()  # never start over somebody who is talking
+            if mine != self._answer and self._interruptible:
+                return
+            self._ids += 1
+            sentence = Sentence(self._ids, start, end, len(audio) / SAY_RATE * 1000)
+            self._sent.append(sentence)
+            self._speaking = True
+            self._all_sent = index == len(spans) - 1
+            at = self.conversation.elapsed_ms()
+            if self.recording:
+                at = self.recording.desk(at, audio, first=index == 0)
+            speech = {"id": sentence.id, "from": start, "to": end, "ms": round(sentence.ms), "last": self._all_sent}
+            await self.send_json({"type": "speech", **speech})
+            await self.send_audio((np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes())
+            await self._think(self.conversation.note, "spoken", at=at, **speech)
+            if index == 0 and heard:
+                now = time.perf_counter()
+                timing = {
+                    "total": now - self._silence_began,  # from their last sound to our first
+                    "waiting": heard.silence_ms / 1000,
+                    "hearing": heard.recognised_ms / 1000,
+                    "thinking": decided - began,
+                    "speaking": now - decided,
+                }
+                await self._think(self.conversation.note, "timing", **{k: round(v * 1000) for k, v in timing.items()})
+        await self._finished_speaking()
+
+
+def characters_heard(sent: list[Sentence], number: int, ms: float) -> int:
+    """How far into the answer the caller got. Within a sentence, sounds are taken to be spread evenly."""
+    for sentence in sent:
+        if sentence.id == number:
+            share = min(1.0, max(0.0, ms - MARGIN_MS) / max(1.0, sentence.ms))  # NaN becomes 0
+            return sentence.start + int(share * (sentence.end - sentence.start))
+    return 0

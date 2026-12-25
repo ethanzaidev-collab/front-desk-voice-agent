@@ -33,7 +33,10 @@
 
   color: var(--ink);
   background: var(--enamel);
-  font: 400 16px/1.45 "Archivo", system-ui, sans-serif;
+  font:
+    400 16px/1.45 "Archivo",
+    system-ui,
+    sans-serif;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -124,6 +127,41 @@ h2 {
   max-width: 44ch;
   color: var(--night-soft);
   text-wrap: pretty;
+}
+.switch {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.switch input {
+  flex: none;
+  width: 2.5rem;
+  height: 1.5rem;
+  margin: 0;
+  appearance: none;
+  cursor: pointer;
+  border: 2px solid var(--night-soft);
+  border-radius: 1rem;
+}
+.switch input::before {
+  content: "";
+  display: block;
+  width: 0.875rem;
+  height: 0.875rem;
+  margin: 3px;
+  background: var(--night-soft);
+  border-radius: 50%;
+  transition: transform 0.15s;
+}
+.switch input:checked {
+  background: var(--night-patina);
+  border-color: var(--night-patina);
+}
+.switch input:checked::before {
+  background: var(--night);
+  transform: translateX(1rem);
 }
 .choose h2 {
   margin: 1.5rem 0 0.4rem;
@@ -257,6 +295,34 @@ h2 {
 .word {
   animation: appear 0.18s backwards; /* not "both": a finished word must not keep its own layer */
 }
+.unsaid {
+  visibility: hidden;
+}
+.unheard {
+  color: var(--night-soft);
+  opacity: 0.75;
+  text-decoration: line-through 1px;
+}
+.hearing p {
+  color: var(--night-soft);
+}
+.with-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.with-button .line-button {
+  color: var(--night-text);
+}
+.did dl {
+  padding: 0.35rem 0 0.35rem 1rem;
+}
+.did dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
 .did {
   font-size: 0.9375rem;
   color: var(--night-soft);
@@ -275,14 +341,14 @@ h2 {
 .did summary:hover {
   color: var(--night-text);
 }
-.did summary span {
-}
 .did pre {
   margin-top: 0.4rem;
   padding: 0.75rem;
   max-height: 16rem;
   overflow: auto;
-  font: 0.8125rem/1.5 ui-monospace, monospace;
+  font:
+    0.8125rem/1.5 ui-monospace,
+    monospace;
   white-space: pre-wrap;
   color: var(--night-text);
   background: var(--night-raised);
@@ -397,6 +463,131 @@ h2 {
 }
 .entry button:hover {
   background: #fff;
+}
+
+.entry .mic {
+  flex: none;
+  width: 2.9rem;
+  padding: 0;
+  color: var(--night-text);
+  background: var(--night-raised);
+  border: 1px solid #6d8a87;
+}
+.entry .mic:hover {
+  background: var(--night-rule);
+}
+.mic svg {
+  width: 1.375rem;
+  height: 1.375rem;
+  vertical-align: middle;
+  fill: currentColor;
+}
+.again {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+.again p {
+  color: var(--night-soft);
+}
+
+/* ---------- a finished call ---------- */
+.replayed {
+  margin-left: -1rem;
+  padding-left: 0.8rem;
+  border-left: 0.2rem solid transparent;
+  transition: border-color 0.2s;
+}
+.replayed .word {
+  animation: none;
+}
+.replayed[data-now] {
+  border-color: var(--night-patina);
+}
+.player {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+.player > p {
+  font-variant-numeric: tabular-nums;
+  color: var(--night-soft);
+}
+.player .legend {
+  justify-self: end;
+}
+.player > p:first-of-type {
+  grid-column: 1 / 2;
+}
+.play {
+  width: 3rem;
+  height: 3rem;
+  color: var(--night);
+  background: var(--night-text);
+  border-radius: 50%;
+}
+.play:hover {
+  background: #fff;
+}
+.play svg {
+  width: 1.5rem;
+  vertical-align: middle;
+  fill: currentColor;
+}
+.wave {
+  position: relative;
+  height: 4.5rem;
+}
+.wave:focus-within {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.wave svg {
+  width: 100%;
+  height: 100%;
+}
+.wave path {
+  fill: none;
+  stroke-width: 0.62;
+}
+.wave .theirs {
+  stroke: #dfeae7;
+}
+.wave .ours {
+  stroke: var(--night-patina);
+}
+.wave [data-mark] {
+  position: absolute;
+  inset-block: 0;
+  width: 2px;
+  background: #f0a576;
+}
+.wave .head {
+  position: absolute;
+  inset-block: -3px;
+  width: 2px;
+  background: #fff;
+}
+.wave input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  margin: 0;
+  cursor: pointer;
+  opacity: 0;
+}
+.legend span::before {
+  content: "";
+  display: inline-block;
+  width: 0.625rem;
+  height: 0.625rem;
+  margin: 0 0.35rem 0 0.6rem;
+  background: #dfeae7;
+  border-radius: 2px;
+}
+.legend .ours::before {
+  background: var(--night-patina);
 }
 
 /* ---------- the office ---------- */
@@ -538,9 +729,7 @@ main {
 .track {
   position: relative;
   flex: 1;
-  background:
-    repeating-linear-gradient(90deg, var(--rule) 0 1px, transparent 1px 10%),
-    var(--sheet);
+  background: repeating-linear-gradient(90deg, var(--rule) 0 1px, transparent 1px 10%), var(--sheet);
   border-radius: 5px;
 }
 .track[data-away] {
@@ -792,6 +981,7 @@ footer button {
   .line-button,
   .suggest,
   .entry button,
+  .switch,
   footer button {
     min-height: 44px;
   }

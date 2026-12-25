@@ -8,8 +8,16 @@ export type BoardTarget = Extract<Target, { type: "board" }>;
 export interface Segment {
   text: string;
   ref?: string;
-  kind?: "slot" | "appointment" | "price" | "day" | "hours" | "reference";
+  kind?: "slot" | "appointment" | "price" | "day" | "hours" | "reference" | "address";
   target?: Target | null;
+}
+
+/** When a piece of an answer is heard: `wait` ms after it arrived, for `ms`. */
+export interface Cue {
+  from: number;
+  to: number;
+  wait: number;
+  ms: number;
 }
 
 export type CallEvent =
@@ -20,7 +28,27 @@ export type CallEvent =
   | { type: "emergency"; kind: string; label: string; source: "keywords" | "model" }
   | { type: "transfer"; reason: string; to: "office" | "on_call" }
   | { type: "status"; state: string; summary?: string; details?: { label: string; value: string }[] }
-  | { type: "model_error" };
+  | { type: "model_error" }
+  // Only in spoken calls:
+  | { type: "timing"; total: number; waiting: number; hearing: number; thinking: number; speaking: number }
+  | { type: "interrupted"; heard: number; of: number }
+  | { type: "spoke"; at: number; ms: number }
+  | { type: "spoken"; at: number; id: number; from: number; to: number; ms: number; last: boolean };
+
+export type StoredEvent = CallEvent & { at: number };
+
+export interface CallHead {
+  id: string;
+  channel: string;
+  number: string | null;
+  summary: string;
+  ms: number;
+  audio: boolean;
+}
+
+export interface CallRecord extends CallHead {
+  events: StoredEvent[];
+}
 
 export interface Scene {
   id: string;
@@ -32,11 +60,13 @@ export interface Scene {
   after_hours: boolean;
   slips: boolean;
   hard: boolean;
+  cuts_in: number | null;
 }
 
 export interface Desk {
   company: string;
   model: string;
+  voice: boolean;
   today: string;
   now: number;
   open_days: string[];

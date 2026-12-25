@@ -34,13 +34,42 @@ max_turns = 40                 # caller turns in one conversation
 max_minutes = 15
 max_message_chars = 1000
 max_failed_verifications = 3
+max_unclear_addresses = 3      # then a person takes over
 max_model_steps = 8            # model calls within one turn
-retention_days = 90            # transcripts older than this are deleted by scripts/purge.py
+retention_days = 90            # older calls are deleted at every start, and by `python -m frontdesk.records purge`
+
+[address]
+# Every street of the service area. Addresses given on a call are matched against this list by sound, because speech
+# recognition gets names wrong. The streets do not exist.
+streets = [
+    "Kettle Lane", "Copper Row", "Tinker Street", "Heron Walk", "Bellwether Road", "Larder Lane", "Old Pump Street",
+    "Windlass Way", "Thimble Court", "Lantern Hill", "Gable Street", "Mulberry Bend", "Skylark Close", "Ferryman's Path",
+    "Anvil Road",
+]
+
+[records]
+keep_audio = true              # store the sound of voice calls; the greeting then says "recorded"
 
 [demo]
 # The sample data is built around this moment, so the demo is the same every day.
 open_at = "2027-01-12T10:05"     # a Tuesday morning
 closed_at = "2027-01-12T20:40"   # the same day, after hours
+
+# How to say names the dictionary does not know, in the phonetic alphabet of the speech model. A sentence with a word
+# that is neither here nor in the dictionary is not spoken.
+[pronunciations]
+Bramley = "bɹˈæmli"
+Copperwren = "kˈɑpəɹˌɹɛn"
+Dana = "dˈAnə"
+Marcus = "mˈɑɹkəs"
+Priya = "pɹˈiə"
+Nolan = "nˈOlən"
+Tomas = "tOmˈɑs"
+Reyes = "ɹˈAəs"
+Hart = "hˈɑɹt"
+Abara = "əbˈɑɹə"
+Oskar = "ˈɔskəɹ"
+Lind = "lˈɪnd"
 
 # Postcodes starting 004 are not assigned to any real place. "also" lists what speech recognition was seen to write.
 [[areas]]

@@ -32,13 +32,7 @@ export function Board({ desk, board, day, now, callId, offers, onDay }: Props) {
         </div>
         <nav aria-label="Day">
           {days.map((d) => (
-            <button
-              key={d}
-              type="button"
-              aria-pressed={d === day}
-              data-closed={!isOpen(d) || undefined}
-              onClick={() => onDay(d)}
-            >
+            <button key={d} type="button" aria-pressed={d === day} data-closed={!isOpen(d) || undefined} onClick={() => onDay(d)}>
               <span>{shortDay(d)}</span> <strong>{dayNumber(d)}</strong>
               {!isOpen(d) && <em> closed</em>}
             </button>

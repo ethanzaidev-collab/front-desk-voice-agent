@@ -5,8 +5,7 @@ const parse = (iso: string) => new Date(`${iso}T00:00:00Z`);
 const say = (iso: string, options: Intl.DateTimeFormatOptions) =>
   parse(iso).toLocaleDateString("en-US", { ...options, timeZone: "UTC" });
 
-export const addDays = (iso: string, days: number) =>
-  new Date(parse(iso).getTime() + days * DAY).toISOString().slice(0, 10);
+export const addDays = (iso: string, days: number) => new Date(parse(iso).getTime() + days * DAY).toISOString().slice(0, 10);
 export const weekday = (iso: string) => parse(iso).getUTCDay();
 export const longDay = (iso: string) => say(iso, { weekday: "long", month: "long", day: "numeric" });
 export const shortDay = (iso: string) => say(iso, { weekday: "short" });
@@ -24,7 +23,8 @@ export function phone(number: string | null): string {
 }
 
 /** Keeps "2:30 PM" and "12th" from being torn apart at the end of a line. */
-export const unbroken = (text: string) => text.replace(/(\d) (AM|PM)\b/g, "$1\u00a0$2").replace(/([a-y]) (\d+(?:st|nd|rd|th))/g, "$1\u00a0$2");
+export const unbroken = (text: string) =>
+  text.replace(/(\d) (AM|PM)\b/g, "$1\u00a0$2").replace(/([a-y]) (\d+(?:st|nd|rd|th))/g, "$1\u00a0$2");
 
 export const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -37,7 +37,11 @@ export function anchor(target: Target | null | undefined): string | null {
 
 export const wordCount = (event: CallEvent): number => {
   if (event.type === "caller") return event.text.split(/\s+/).length;
-  if (event.type === "agent") return event.segments.map((s) => s.text).join("").split(/\s+/).length;
+  if (event.type === "agent")
+    return event.segments
+      .map((s) => s.text)
+      .join("")
+      .split(/\s+/).length;
   return 0;
 };
 
@@ -52,6 +56,7 @@ const REASONS: Record<string, string> = {
   claims_to_be_human: "A claim to be a person",
   unverified_disclosure: "Booking details for an unverified caller",
   false_completion: "A claim that something was done when it was not",
+  unspeakable: "A word the voice cannot pronounce",
 };
 export const reason = (code: string) => REASONS[code] ?? code;
 
@@ -78,7 +83,13 @@ export function toolLine(event: ToolEvent): string {
       outside_service_area: "Outside our service area",
       office_closed: "Office closed, no times offered",
     },
-    book_slot: { booked: "Visit booked", slot_taken: "Time taken in the meantime" },
+    book_slot: {
+      booked: "Visit booked",
+      slot_taken: "Time taken in the meantime",
+      confirm_address: "Matched the address, asks if it is right",
+      address_unclear: "Address not understood",
+      not_offered_yet: "Refused: the caller has not heard that time",
+    },
     reschedule_appointment: { moved: "Visit moved" },
     cancel_appointment: { cancelled: "Visit cancelled" },
     verify_caller: {
@@ -98,12 +109,66 @@ export function toolLine(event: ToolEvent): string {
   return line[event.name]?.[status] ?? `${event.name.replaceAll("_", " ")}: ${status.replaceAll("_", " ")}`;
 }
 
+interface Doing {
+  phase: string;
+  waiting: boolean;
+  speaking: boolean;
+  talking: boolean;
+  caption: string;
+}
+
 /** What it says under the caller's name while the call runs. */
-export function doing(phase: string, waiting: boolean, speaking: boolean, last: CallEvent | undefined): string {
+export function doing({ phase, waiting, speaking, talking, caption }: Doing, last: CallEvent | undefined): string {
   if (phase === "connecting") return "Connecting";
+  if (talking || caption) return "Caller is speaking";
   if (speaking) return "Front desk is speaking";
   if (phase === "closed") return last?.type === "status" && last.state === "transferred" ? "Handed to a person" : "Call ended";
   return waiting ? "Front desk is checking" : "Listening";
 }
 
 export const facts = (segments: Segment[]) => segments.filter((s) => s.target);
+
+/** Where each piece of an answer starts, and whether the caller missed the end of it. */
+export function laid(segments: Segment[], cut?: number): { segment: Segment; from: number; lost: boolean }[] {
+  let at = 0;
+  return segments.map((segment) => {
+    const from = at;
+    at += segment.text.length;
+    return { segment, from, lost: cut !== undefined && at > cut };
+  });
+}
+
+/** After how many characters the caller interrupted this answer, if they did. */
+export function cutAt(events: CallEvent[], index: number): number | undefined {
+  if (events[index]?.type !== "agent") return undefined;
+  for (const event of events.slice(index + 1)) {
+    if (event.type === "interrupted") return event.heard;
+    if (event.type === "agent") return undefined;
+  }
+  return undefined;
+}
+
+/** What an interruption means for the answer before it. */
+export function missedAt(events: CallEvent[], index: number): string | undefined {
+  const event = events[index];
+  if (event?.type !== "interrupted") return undefined;
+  if (event.heard === 0) return "The caller went on talking, so this was not said.";
+  const answer = events.slice(0, index).findLast((e) => e.type === "agent");
+  const lost = answer && laid(answer.segments, event.heard).some((piece) => piece.lost && piece.segment.ref);
+  return lost ? "The caller cut in. What they did not hear does not count as offered." : "The caller cut in.";
+}
+
+/** How long the caller waited for this answer. */
+export function timingOf(events: CallEvent[], index: number): Extract<CallEvent, { type: "timing" }> | undefined {
+  if (events[index]?.type !== "agent") return undefined;
+  for (const event of events.slice(index + 1)) {
+    if (event.type === "timing") return event;
+    if (event.type === "agent") return undefined;
+  }
+  return undefined;
+}
+
+export function took(ms: number): string {
+  const seconds = Math.round(ms / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}

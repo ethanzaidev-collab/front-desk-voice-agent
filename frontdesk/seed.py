@@ -29,10 +29,6 @@ LAST = """Applewhite Barlowe Birchall Bramley Brookhart Calloway Carden Cotteril
 Fairburn Fenwright Garrick Goldfinch Greaves Hallam Harkness Hollis Ingram Jessop Kestrel Kingsley Lockhart Loxley
 Marchbank Merriden Mossman Nettleton Norwell Oakes Orchard Pemberton Pickering Quillfeather Ravenscar Redfern Rookwood
 Sandover Selwyn Stannard Tarleton Thackery Umber Vance Waverly Wexcombe Whitcombe Winterbourne Yardley""".split()
-STREETS = """Kettle Lane|Copper Row|Tinker Street|Heron Walk|Bellwether Road|Larder Lane|Old Pump Street|Windlass Way
-|Thimble Court|Lantern Hill|Gable Street|Mulberry Bend|Skylark Close|Ferryman's Path|Anvil Road""".replace(
-    "\n", ""
-).split("|")
 PROBLEMS = {
     "leak_repair": ["Kitchen tap drips", "Leak under the bathroom sink", "Shower valve leaks", "Toilet runs all night"],
     "drain_clearing": ["Kitchen sink blocked", "Shower drains slowly", "Main drain backs up"],
@@ -76,7 +72,7 @@ def build(conn: sqlite3.Connection, business: Business) -> None:
         names = rng.sample([f"{f} {last}" for f in FIRST for last in LAST if last != "Kestrel"], CUSTOMERS - 1)
         for name, phone in zip(names, _phones(rng), strict=False):
             area = rng.choice(list(business.areas))
-            address = f"{rng.randint(1, 98)} {rng.choice(STREETS)}"
+            address = f"{rng.randint(1, 98)} {rng.choice(business.streets)}"
             customers.append(_customer(conn, now, name=name, phone=phone, area=area, address=address))
 
         for technician_id, offset, reason in (("priya", 2, "Training day"), ("marcus", 6, "Day off")):

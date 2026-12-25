@@ -10,6 +10,7 @@ import json
 import logging
 import sqlite3
 import time
+from collections.abc import Callable
 from datetime import timedelta
 from typing import Any
 
@@ -35,13 +36,24 @@ LIMIT_CLOSED = "I have to end this conversation here. Please contact us again du
 
 
 class Conversation:
-    def __init__(self, business: Business, conn: sqlite3.Connection, session: Session, llm: LLM) -> None:
+    def __init__(
+        self,
+        business: Business,
+        conn: sqlite3.Connection,
+        session: Session,
+        llm: LLM,
+        unsayable: Callable[[str], list[str]] | None = None,
+        recorded: bool = False,
+    ) -> None:
         self.business = business
         self.conn = conn
         self.session = session
         self.llm = llm
         self.desk = Desk(business, conn, session)
+        self.unsayable = unsayable  # words of a sentence the voice does not know
+        self.recorded = recorded  # the audio is kept, so the greeting has to say so
         self._events: list[Event] = []
+        self._playing: list[dict[str, Any]] | None = None
 
     # --- public ------------------------------------------------------------------------------------------------
 
@@ -56,7 +68,7 @@ class Conversation:
         verb = "messaging" if s.channel == "web_chat" else "calling"
         greeting = (
             f"Thanks for {verb} {self.business.spoken_name}. I'm the automated assistant, and this conversation is "
-            "written down."
+            f"{'recorded' if self.recorded else 'written down'}."
         )
         if self.business.is_open(s.clock.now()):
             greeting += " How can I help?"
@@ -69,25 +81,70 @@ class Conversation:
         self._speak(greeting, "system")
         return self._flush()
 
-    def turn(self, text: str) -> list[Event]:
-        """One thing the caller said, and everything that follows from it."""
+    def turn(self, text: str, also_heard: tuple[str, ...] = ()) -> list[Event]:
+        """One thing the caller said, and everything that follows from it.
+
+        `also_heard` is how else a recogniser understood it. Only the emergency keywords look at that.
+        """
         s = self.session
         if s.state != "active":
             return [{"type": "status", "state": s.state}]
         said = " ".join(emergency.normalise(text).split())[: self.business.limits.max_message_chars]
         if not said:
             return []
+        self.played(0)  # a channel that confirms playback has done so by now; the rest was not heard
         s.turn += 1
         self._emit("caller", text=said)
         s.history.append({"role": "caller", "text": said})
 
-        if kind := emergency.detect(said):  # before any limit: nobody runs out of turns with a gas leak
+        if kind := next(
+            filter(None, map(emergency.detect, (said, *also_heard))), None
+        ):  # before any limit: nobody runs out of turns with a gas leak
             self._emergency(kind, "keywords", said)
         elif self._over_limit():
             self._stop(LIMIT_OPEN, LIMIT_CLOSED)
         else:
             self._answer(said)
         return self._flush()
+
+    def played(self, upto: int | None = None) -> list[Event]:
+        """The channel reports how much of the last answer the caller heard, in characters. None means all of it.
+
+        A time that was cut off is not an offer: it cannot be booked until it has been said again. The model is told
+        where it was interrupted, so that it does not rely on words nobody heard.
+        """
+        pieces, self._playing = self._playing, None
+        if pieces is None:
+            return []
+        total = sum(len(piece["text"]) for piece in pieces)
+        if upto is None or upto >= total:
+            self._heard(pieces)
+            return []
+        at, said = 0, ""
+        for piece in pieces:
+            end = at + len(piece["text"])
+            if end > upto:
+                said += "" if "ref" in piece else piece["text"][: max(0, upto - at)]
+                break
+            self._heard([piece])
+            at, said = end, said + piece["raw"]
+        self.session.history[-1]["text"] = f"{said.rstrip()} [interrupted here; the caller did not hear the rest]"
+        self._emit("interrupted", heard=upto, of=total)
+        return self._flush()
+
+    def _heard(self, pieces: list[dict[str, Any]]) -> None:
+        for piece in pieces:
+            if ref := piece.get("ref"):
+                fact = self.session.facts.facts[ref]
+                fact.spoken_turn = self.session.turn if fact.spoken_turn is None else fact.spoken_turn
+
+    def note(self, type_: str, **payload: Any) -> list[Event]:
+        """Something the channel wants in the record, such as how long an answer took."""
+        self._emit(type_, **payload)
+        return self._flush()
+
+    def elapsed_ms(self) -> int:
+        return int((self.session.clock.now() - self.session.started).total_seconds() * 1000)
 
     def hang_up(self) -> list[Event]:
         """The caller left."""
@@ -111,7 +168,7 @@ class Conversation:
                 self._emit("model_error")
                 break
             if reply.calls:
-                if self._use_tools(reply.calls, said):
+                if self._use_tools(reply.calls, said, reply.raw):
                     return
                 continue
             problems = (
@@ -119,6 +176,9 @@ class Conversation:
                 if reply.text.strip()
                 else [facts.Violation("malformed_placeholder", "(nothing)")]
             )
+            if not problems and self.unsayable:
+                words = facts.plain(facts.segments(reply.text, self.session.facts))
+                problems = [facts.Violation("unspeakable", word) for word in self.unsayable(words)]
             if not problems:
                 self._speak(reply.text.strip(), "model")
                 return
@@ -130,10 +190,15 @@ class Conversation:
             self.session.history.append({"role": "notice", "text": facts.explain(problems)})
         self._fallback()
 
-    def _use_tools(self, calls: list, said: str) -> bool:
+    def _use_tools(self, calls: list, said: str, raw: Any = None) -> bool:
         """Run the calls. True when code has taken over and the model's turn is finished."""
         self.session.history.append(
-            {"role": "agent", "text": "", "calls": [{"id": c.id, "name": c.name, "args": c.args} for c in calls]}
+            {
+                "role": "agent",
+                "text": "",
+                "calls": [{"id": c.id, "name": c.name, "args": c.args} for c in calls],
+                "raw": raw,
+            }
         )
         control = None
         for call in calls:
@@ -190,21 +255,21 @@ class Conversation:
             )
         s.details.append(("Urgent ticket", plan.label))
         self._emit("emergency", kind=kind, label=plan.label, source=source)
-        self._speak(plan.script, "system")
+        self._speak(plan.script, "system", interruptible=False)
         self._emit("transfer", reason="emergency", to="on_call")
         self._close("transferred")
 
     # --- output ------------------------------------------------------------------------------------------------
 
-    def _speak(self, text: str, source: str) -> None:
-        book = self.session.facts
-        pieces = facts.segments(text, book)
-        for piece in pieces:
-            if ref := piece.get("ref"):
-                fact = book.facts[ref]
-                fact.spoken_turn = self.session.turn if fact.spoken_turn is None else fact.spoken_turn
+    def _speak(self, text: str, source: str, interruptible: bool = True) -> None:
+        pieces = facts.segments(text, self.session.facts)
+        if self.session.confirms_playback:
+            self._playing = pieces
+        else:
+            self._heard(pieces)
         self.session.history.append({"role": "agent", "text": text, "calls": []})
-        self._emit("agent", segments=pieces, source=source)
+        shown = [{k: v for k, v in piece.items() if k != "raw"} for piece in pieces]
+        self._emit("agent", segments=shown, source=source, interruptible=interruptible)
 
     def _close(self, state: str) -> None:
         s = self.session
@@ -243,8 +308,8 @@ class Conversation:
         s.events += 1
         with write(self.conn):
             self.conn.execute(
-                "INSERT INTO events (call_id, seq, at, type, payload) VALUES (?, ?, ?, ?, ?)",
-                (s.call_id, s.events, to_minutes(s.clock.now()), type_, json.dumps(payload, ensure_ascii=False)),
+                "INSERT INTO events (call_id, seq, ms, type, payload) VALUES (?, ?, ?, ?, ?)",
+                (s.call_id, s.events, self.elapsed_ms(), type_, json.dumps(payload, ensure_ascii=False)),
             )
         self._events.append({"type": type_, **payload})
 

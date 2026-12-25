@@ -25,7 +25,9 @@ class Session:
     done: set[str] = field(default_factory=set)  # book, move, cancel, message, transfer, emergency, verify
     customer_id: int | None = None  # set only by a successful identity check
     failed_verifications: int = 0
+    unclear_addresses: int = 0
     emergency: str | None = None
+    confirms_playback: bool = False  # the channel reports what was really played, so nothing counts as heard before
     history: list[dict[str, Any]] = field(default_factory=list)  # what the model is shown
     details: list[tuple[str, str]] = field(default_factory=list)  # what changed, for the office screen
     events: int = 0

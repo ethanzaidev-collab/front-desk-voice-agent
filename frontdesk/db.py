@@ -70,7 +70,7 @@ CREATE TABLE IF NOT EXISTS calls (
 CREATE TABLE IF NOT EXISTS events (
     call_id TEXT NOT NULL REFERENCES calls (id) ON DELETE CASCADE,
     seq INTEGER NOT NULL,
-    at INTEGER NOT NULL,
+    ms INTEGER NOT NULL,  -- since the call began
     type TEXT NOT NULL,
     payload TEXT NOT NULL,
     PRIMARY KEY (call_id, seq)
@@ -107,6 +107,7 @@ def connect(path: Path | str, create: bool = False) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA secure_delete = ON")
     if create:
         conn.executescript(SCHEMA)
     return conn

@@ -151,6 +151,27 @@ def test_after_hours_there_is_nobody_to_transfer_to(talk, business):
     assert c.session.state == "active"
 
 
+def test_a_time_counts_as_heard_only_when_all_of_it_was_played(talk):
+    """For every place at which the caller can cut in."""
+    model = Script(SLOTS, "I have {S1} or {S2}. Which one?")
+    probe = talk(model)
+    probe.session.confirms_playback = True
+    answer = spoken(probe.turn("Leak in Millrace"))
+    first, second = (probe.session.facts.facts[ref] for ref in ("S1", "S2"))
+    pieces = probe._playing
+    history = [dict(h) for h in probe.session.history]
+    for upto in range(len(answer) + 1):
+        first.spoken_turn = second.spoken_turn = None
+        probe._playing, probe.session.history = pieces, [dict(h) for h in history]
+        probe.played(upto)
+        for fact in (first, second):
+            end = answer.index(fact.text) + len(fact.text)
+            assert (fact.spoken_turn is not None) == (upto >= end), (upto, fact.ref)
+        note = probe.session.history[-1]["text"]
+        assert ("interrupted here" in note) == (upto < len(answer))
+        assert ("{S2}" in note) == (upto >= answer.index(second.text) + len(second.text))
+
+
 @pytest.mark.parametrize(
     "lie",
     ["You're booked for {S1}.", "I've cancelled your visit.", "I've moved it.", "Someone will call you back."],

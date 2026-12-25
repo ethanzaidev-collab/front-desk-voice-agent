@@ -13,7 +13,7 @@ from datetime import date, time
 from difflib import get_close_matches
 from typing import Any
 
-from . import identity
+from . import address, identity
 from .booking import PARTS_OF_DAY, BookingError, Opening, Scheduler
 from .config import WEEKDAYS, Business
 from .db import write
@@ -74,7 +74,10 @@ def specs(business: Business) -> list[ToolSpec]:
                 slot=_text("Reference such as S1.", 5),
                 name=_text("The caller's full name."),
                 problem=_text("What is wrong, in a few words.", 200),
-                street_address=_text("Needed unless the caller is verified and the visit is at the address on file."),
+                street_address=_text(
+                    "House number and street as the caller said it, or the reference such as L1 once they have confirmed it. "
+                    "Needed unless the caller is verified and the visit is at the address on file."
+                ),
                 phone=_text("Needed only when there is no number from the line.", 30),
             ),
         ),
@@ -357,10 +360,8 @@ class Desk:
         opening, area_id, customer = fact.data["opening"], fact.data["area"], None
         if self.session.verified:
             customer = self.conn.execute("SELECT * FROM customers WHERE id = ?", (self.session.customer_id,)).fetchone()
-        address = (street_address or "").strip()
-        if not address and customer and customer["area_id"] == area_id:
-            address = customer["address"]
-        if not address:
+        given = (street_address or "").strip()
+        if not given and not (customer and customer["area_id"] == area_id):
             return Outcome({"status": "address_needed"})
         customer_id = customer["id"] if customer else None
         if customer_id is None:
@@ -369,13 +370,17 @@ class Desk:
                 return Outcome({"status": "phone_needed"})
             if len(identity.tokens(name)) < 2:
                 return Outcome({"status": "full_name_needed"})
-            customer_id = self._contact(name.strip(), number, area_id, address)
+        door = self._confirmed_address(given) if given else customer["address"]
+        if isinstance(door, Outcome):
+            return door
+        if customer_id is None:
+            customer_id = self._contact(_capitals(name.strip()), number, area_id, door)
         row = self.scheduler.book(
             request_key=f"{self.session.call_id}:{slot}",
             customer_id=customer_id,
             service_id=fact.data["service"],
             area_id=area_id,
-            address=address,
+            address=door,
             technician_id=opening.technician_id,
             start=opening.start,
             problem=problem.strip(),
@@ -386,6 +391,39 @@ class Desk:
         self._note("Booked", row)
         self.session.details.append(("Reference", row["reference"]))
         return Outcome(self._booked(row, "booked"))
+
+    def _confirmed_address(self, given: str) -> str | Outcome:
+        """The address to send somebody to, or what has to happen first.
+
+        What was typed is taken as typed. What was heard is matched against the streets we know and read back.
+        """
+        if known := self.session.facts.get(given, "address"):
+            if not self._heard(known):
+                raise BookingError("address_not_read_back_yet")
+            return known.text
+        found = address.resolve(given, self.business.streets)
+        if self.session.channel == "web_chat":
+            return found.text or given
+        if found.problem:
+            self.session.unclear_addresses += 1
+            tired = self.session.unclear_addresses >= self.business.limits.max_unclear_addresses
+            return Outcome(
+                {
+                    "status": "address_unclear",
+                    "problem": found.problem,
+                    "next": "transfer the caller or take a message"
+                    if tired
+                    else "ask for house number and street again",
+                }
+            )
+        fact = self._fact("address", found.text)
+        return Outcome(
+            {
+                "status": "confirm_address",
+                "address": {"ref": fact.ref, "text": fact.text},
+                "next": "read it back, and book with this reference once the caller agrees",
+            }
+        )
 
     def _contact(self, name: str, phone: str, area_id: str, address: str) -> int:
         """A new record for a caller who is not verified. An existing customer is never reused or mentioned."""
@@ -493,6 +531,11 @@ class Desk:
 
     def _end_call(self) -> Outcome:
         return Outcome({"status": "ended"}, "end")
+
+
+def _capitals(name: str) -> str:
+    """Speech recognition writes "Tom bramley"."""
+    return " ".join(word[:1].upper() + word[1:] if word.islower() else word for word in name.split())
 
 
 def _iso_date(value: str) -> date | None:

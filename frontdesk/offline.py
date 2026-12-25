@@ -10,8 +10,10 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from functools import lru_cache
 from typing import Any
 
+from .config import load_business
 from .llm import Call, Reply
 
 ASK = {
@@ -21,6 +23,7 @@ ASK = {
     "other_time": "Which day would suit you better?",
     "name": "Can I have your full name, please?",
     "address": "And what is the street address?",
+    "confirm_address": "Is that right?",
     "phone": "What is the best phone number for you?",
     "reference": "And what is your booking reference?",
     "new_time": "When would you like us to come instead?",
@@ -58,6 +61,7 @@ class Memo:
     part: str | None = None
     name: str | None = None
     address: str | None = None
+    read_back: str | None = None  # the reference of an address the caller is asked about
     phone: str | None = None
     reference: str | None = None
     problem: str | None = None
@@ -75,7 +79,7 @@ class OfflineModel:
     def reply(self, system: str, history: list[dict[str, Any]], tools: list) -> Reply:
         today = _today(system)
         closed = "The office is closed" in system
-        areas = _areas(history)
+        areas = _areas()
         memo, said, results = Memo(), "", []
         for item in history:
             if item["role"] == "caller":
@@ -218,6 +222,13 @@ def _report(m: Memo, last: dict[str, Any], status: str, call, ask) -> Reply | No
             return ask("more", f"You're booked for {{{visit}}}. Your booking reference is {{{code}}}.")
         if status in ("slot_taken", "offer_expired", "too_soon"):
             return ask("other_time", "I'm sorry, that time has just gone.")
+        if status == "confirm_address":
+            return ask("confirm_address", f"That's {{{m.read_back}}}.")
+        if status == "address_unclear" and "message" in result["next"]:
+            m.intent = "message"
+            return ask("message", "I'm sorry, I can't place that address. I can take a message for the office.")
+        if status == "address_unclear":
+            return ask("address", "Sorry, I didn't catch that. Please tell me the house number first.")
         if status == "phone_needed":
             return ask("phone")
         if status == "full_name_needed":
@@ -251,6 +262,8 @@ def _learn(m: Memo, item: dict[str, Any]) -> None:
         m.appointments = result.get("appointments", [])
         if not m.appointments:
             m.intent = None
+    elif name == "book_slot" and result["status"] in ("confirm_address", "address_unclear"):
+        m.read_back, m.address = result.get("address", {}).get("ref"), None
     elif name in ("book_slot", "reschedule_appointment", "cancel_appointment", "get_price", "take_message"):
         if name == "book_slot" and result["status"] in ("address_needed", "phone_needed", "full_name_needed"):
             m.name = None if result["status"] == "full_name_needed" else m.name
@@ -264,20 +277,21 @@ def _learn(m: Memo, item: dict[str, Any]) -> None:
         m.intent = None
 
 
-def _listen(m: Memo, said: str, today: date, areas: list[str]) -> None:
+def _listen(m: Memo, said: str, today: date, areas: dict[str, str]) -> None:
     low = said.lower()
     intent = _intent(low)
-    answering = m.asked in ("message", "address", "name") and intent != "cancel"
+    answering = m.asked in ("message", "address", "confirm_address", "name") and intent != "cancel"
     if intent and not answering and (intent != "book" or m.intent is None):
         m.intent = intent
     service = next((key for key, pattern in SERVICES if re.search(pattern, low)), None)
-    if service and m.asked not in ("message", "address", "name"):
+    if service and m.asked not in ("message", "address", "confirm_address", "name"):
         if m.service is None or m.asked in (None, "service", "more"):
             m.service, m.problem = service, said
         if m.intent is None:
             m.intent = "book"
-    for area in areas:
-        if re.search(rf"\b{re.escape(area.lower())}\b", low):
+    squeezed = re.sub(r"[^a-z0-9]", "", low)  # "Mill Race" is Millrace
+    for spelling, area in areas.items():
+        if spelling in squeezed:
             m.area = area
     if m.asked == "area" and m.area is None:
         m.area = re.sub(r"^(i'?m |i am |we'?re |in |over in |it'?s )+", "", low).strip(" .!")[:60]
@@ -286,13 +300,17 @@ def _listen(m: Memo, said: str, today: date, areas: list[str]) -> None:
     if m.asked == "reference":
         code = re.search(r"\bcw[\s-]?(?:[a-z0-9][\s-]?){5}", low)
         m.reference = code[0].strip() if code else said.strip()[:20]
-    if m.asked == "address":
-        m.address = said.strip(" .")[:120]
+    if m.asked == "address" or (m.asked == "confirm_address" and re.search(r"\d", low)):
+        m.address = re.sub(r"^(no|sorry|it's)\b[\s,.]*", "", said.strip(" ."), flags=re.I)[:120]
+    elif m.asked == "confirm_address" and re.search(YES, low) and not re.search(NO, low):
+        m.address = m.read_back
     if m.asked == "message":
         m.message = said.strip()[:500]
         m.intent = "message"
 
     named = re.search(r"\b(?:my name is|name's|this is|i'm|i am)\s+([A-Z][\w'-]+(?:\s+[A-Z][\w'-]+)+)", said)
+    if not named and said == low:  # speech recognition does not always write capitals
+        named = re.search(r"\b(?:my name is|this is)\s+((?!the |a |an |not |my |about |for )[a-z'-]+\s+[a-z'-]+)", low)
     if named:
         m.name = named[1]
     elif m.asked == "name":
@@ -301,7 +319,7 @@ def _listen(m: Memo, said: str, today: date, areas: list[str]) -> None:
 
     if m.asked == "choice" and m.offers:
         m.chosen = _choice(low, m.offers)
-    if m.chosen is None and m.asked not in ("name", "address", "message", "phone", "reference"):
+    if m.chosen is None and m.asked not in ("name", "address", "confirm_address", "message", "phone", "reference"):
         m.date, m.part = _day(low, today), next((p for p in ("morning", "afternoon", "evening") if p in low), None)
 
 
@@ -347,10 +365,11 @@ def _today(system: str) -> date:
     return date.fromisoformat(found[1]) if found else date.today()
 
 
-def _areas(history: list[dict[str, Any]]) -> list[str]:
-    from .config import load_business
-
-    return [area.name for area in load_business().areas.values()]
+@lru_cache(maxsize=1)
+def _areas() -> dict[str, str]:
+    """Every known spelling of an area, without spaces."""
+    areas = load_business().areas.values()
+    return {re.sub(r"[^a-z0-9]", "", name.lower()): a.name for a in areas for name in (a.name, *a.also)}
 
 
 def _day(low: str, today: date) -> str | None:

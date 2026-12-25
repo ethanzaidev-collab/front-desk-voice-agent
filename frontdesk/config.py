@@ -84,6 +84,7 @@ class Limits:
     max_minutes: int
     max_message_chars: int
     max_failed_verifications: int
+    max_unclear_addresses: int
     max_model_steps: int
     retention_days: int
 
@@ -105,6 +106,9 @@ class Business:
     emergencies: dict[str, Emergency]
     demo_open_at: datetime
     demo_closed_at: datetime
+    streets: tuple[str, ...]
+    pronunciations: dict[str, str]
+    keep_audio: bool
 
     @cached_property
     def tz(self) -> ZoneInfo:
@@ -183,6 +187,9 @@ def _build(raw: dict[str, Any]) -> Business:
         emergencies={k: Emergency(k, v["label"], v["script"]) for k, v in raw["emergency"].items()},
         demo_open_at=datetime.fromisoformat(raw["demo"]["open_at"]).replace(tzinfo=tz),
         demo_closed_at=datetime.fromisoformat(raw["demo"]["closed_at"]).replace(tzinfo=tz),
+        streets=tuple(raw["address"]["streets"]),
+        pronunciations=dict(raw.get("pronunciations", {})),
+        keep_audio=bool(raw["records"]["keep_audio"]),
     )
 
 

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Board, Left, Prices } from "./Board";
 import { Choose, Live } from "./Call";
-import { clock, facts } from "./format";
+import { clock, cutAt, facts, laid } from "./format";
 import { Pipes } from "./Pipes";
-import type { BoardTarget, DayBoard, Desk, Inbox, Scene } from "./types";
+import { Replay } from "./Replay";
+import type { BoardTarget, CallEvent, CallHead, CallRecord, DayBoard, Desk, Inbox, Scene } from "./types";
 import { useCall } from "./useCall";
 
 const AFTER_HOURS = 20 * 60 + 40;
@@ -28,13 +29,18 @@ export function App() {
   const [inbox, setInbox] = useState<Inbox>({ tickets: [], messages: [] });
   const [version, setVersion] = useState(0);
   const [picked, setPicked] = useState<number | null>(null);
+  const [aloud, setAloud] = useState(true);
+  const [calls, setCalls] = useState<CallHead[]>([]);
+  const [record, setRecord] = useState<CallRecord | null>(null);
   const changed = useCallback(() => setVersion((v) => v + 1), []);
   const call = useCall(changed);
   const { start, leave } = call;
 
   const pick = useCallback(
-    (scene: Scene) => {
-      start(scene);
+    (scene: Scene, sound: boolean) => {
+      setRecord(null);
+      setAloud(sound);
+      void start(scene, sound);
       remember(scene.id);
     },
     [start],
@@ -46,7 +52,8 @@ export function App() {
         setDesk(d);
         setDay(d.today);
         const wanted = d.scenes.find((s) => s.id === new URLSearchParams(location.search).get("call"));
-        if (wanted) start(wanted);
+        if (!d.voice) setAloud(false);
+        if (wanted) void start(wanted, d.voice);
       })
       .catch(() => setFailed(true));
   }, [start]);
@@ -54,11 +61,12 @@ export function App() {
   useEffect(() => {
     if (!day) return;
     let stale = false;
-    Promise.all([read<DayBoard>(`/api/board?day=${day}`), read<Inbox>("/api/inbox")])
-      .then(([b, i]) => {
+    Promise.all([read<DayBoard>(`/api/board?day=${day}`), read<Inbox>("/api/inbox"), read<CallHead[]>("/api/calls")])
+      .then(([b, i, c]) => {
         if (stale) return;
         setBoard(b);
         setInbox(i);
+        setCalls(c);
       })
       .catch(() => setFailed(true));
     return () => {
@@ -67,13 +75,17 @@ export function App() {
   }, [day, version]);
 
   // The pipes are laid for the newest sentence with facts, unless the reader has picked an older one.
-  const latest = call.events.findLastIndex((e) => e.type === "agent" && facts(e.segments).length > 0);
+  const events: CallEvent[] = record?.events ?? call.events;
+  const latest = events.findLastIndex((e) => e.type === "agent" && facts(e.segments).length > 0);
   const shown = picked ?? latest;
   const targets = useMemo(() => {
-    const event = call.events[shown];
+    const event = events[shown];
     if (event?.type !== "agent") return [];
-    return event.segments.map((s) => s.target).filter((t): t is BoardTarget => t?.type === "board");
-  }, [call.events, shown]);
+    return laid(event.segments, cutAt(events, shown))
+      .filter((piece) => !piece.lost)
+      .map((piece) => piece.segment.target)
+      .filter((t): t is BoardTarget => t?.type === "board");
+  }, [events, shown]);
 
   useEffect(() => setPicked(null), [latest]);
   useEffect(() => {
@@ -92,6 +104,8 @@ export function App() {
   const now = call.scene?.after_hours ? AFTER_HOURS : desk.now;
   const home = () => {
     leave();
+    setRecord(null);
+    setPicked(null);
     remember(null);
     setDay(desk.today);
   };
@@ -100,7 +114,14 @@ export function App() {
     await fetch("/api/demo/reset", { method: "POST" });
     changed();
   };
-  const alarm = call.events.some((e) => e.type === "emergency");
+  const open = async (id: string) => {
+    const found = await read<CallRecord>(`/api/calls/${id}`);
+    leave();
+    remember(null);
+    setRecord(found);
+  };
+  const alarm = events.some((e) => e.type === "emergency");
+  const cueCount = Object.values(call.cues).reduce((sum, cues) => sum + cues.length, 0);
 
   return (
     <div className="app" ref={root}>
@@ -112,10 +133,27 @@ export function App() {
           </svg>
           {desk.company}
         </p>
-        {call.scene ? (
-          <Live desk={desk} call={{ ...call, leave: home }} scene={call.scene} shown={shown} onShow={setPicked} />
+        {record ? (
+          <Replay key={record.id} call={record} onLeave={home} onShow={setPicked} />
+        ) : call.scene ? (
+          <Live
+            desk={desk}
+            call={{ ...call, leave: home }}
+            scene={call.scene}
+            shown={shown}
+            onShow={setPicked}
+            onAgain={(sound) => call.scene && pick(call.scene, sound)}
+            onOpen={open}
+          />
         ) : (
-          <Choose desk={desk} onStart={pick} />
+          <Choose
+            desk={desk}
+            calls={calls}
+            aloud={aloud}
+            onAloud={setAloud}
+            onStart={(scene) => pick(scene, aloud)}
+            onOpen={open}
+          />
         )}
       </aside>
 
@@ -125,7 +163,7 @@ export function App() {
           board={board}
           day={board?.date ?? day}
           now={now}
-          callId={call.callId}
+          callId={record?.id ?? call.callId}
           offers={targets}
           onDay={setDay}
         />
@@ -135,8 +173,9 @@ export function App() {
         </div>
         <footer>
           <p>
-            Personal demo on synthetic data: the company, its customers and all numbers are invented. It is {clock(now)} on
-            the demo clock. Answers come from {desk.model === "offline stand-in" ? "an offline stand-in, not an AI model" : desk.model}.
+            Personal demo on synthetic data: the company, its customers and all numbers are invented, and every voice is
+            synthetic. It is {clock(now)} on the demo clock. Answers come from{" "}
+            {desk.model === "offline stand-in" ? "an offline stand-in, not an AI model" : desk.model}.
           </p>
           <button type="button" onClick={reset}>
             Reset the demo
@@ -144,7 +183,7 @@ export function App() {
         </footer>
       </main>
 
-      <Pipes root={root} signal={`${shown}|${board?.date}|${version}|${call.events.length}`} />
+      <Pipes root={root} signal={`${shown}|${board?.date}|${version}|${events.length}|${cueCount}|${record?.id}`} />
     </div>
   );
 }

@@ -44,6 +44,12 @@ def offer(desk, **args):
 BOOKING = {"name": "Tom Bramley", "problem": "tap", "street_address": "14 Kettle Lane"}
 
 
+def agree(desk):
+    """The address was read back and the caller said yes."""
+    desk.session.facts.add("address", "14 Kettle Lane", turn=0).spoken_turn = 0
+    return {**BOOKING, "street_address": "L1"}
+
+
 def test_booking_needs_a_time_the_caller_has_heard(desk, conn):
     d = desk()
     first, second = offer(d)
@@ -54,7 +60,7 @@ def test_booking_needs_a_time_the_caller_has_heard(desk, conn):
     assert dump(conn) == before
     d.session.turn += 1
     assert d.run("book_slot", {"slot": second, **BOOKING}).result == {"status": "not_offered_yet"}
-    assert d.run("book_slot", {"slot": first, **BOOKING}).result["status"] == "booked"
+    assert d.run("book_slot", {"slot": first, **agree(d)}).result["status"] == "booked"
 
 
 @pytest.mark.parametrize("ref", ["S9", "S0", "s1", "A1", "P1", "", "1", "2027-01-13T09:00", "S1; DROP TABLE", "S1 "])
@@ -83,9 +89,10 @@ def test_offers_expire(desk, clock):
 def test_yes_twice_is_one_booking(desk, conn):
     d = desk()
     hear(d, *offer(d))
-    assert d.run("book_slot", {"slot": "S1", **BOOKING}).result["status"] == "booked"
+    booking = {"slot": "S1", **agree(d)}
+    assert d.run("book_slot", booking).result["status"] == "booked"
     before = dump(conn)
-    assert d.run("book_slot", {"slot": "S1", **BOOKING}).result["status"] == "booked"
+    assert d.run("book_slot", booking).result["status"] == "booked"
     assert dump(conn) == before
 
 
@@ -93,9 +100,11 @@ def test_a_slot_somebody_else_took(desk, conn):
     one, other = desk(), desk(seed.STRANGER)
     hear(one, *offer(one))
     hear(other, *offer(other))
-    assert one.run("book_slot", {"slot": "S1", **BOOKING}).result["status"] == "booked"
+    assert one.run("book_slot", {"slot": "S1", **agree(one)}).result["status"] == "booked"
     before = dump(conn, "appointments", "occupancy")
-    assert other.run("book_slot", {"slot": "S1", **BOOKING, "name": "Una Vance"}).result == {"status": "slot_taken"}
+    assert other.run("book_slot", {"slot": "S1", **agree(other), "name": "Una Vance"}).result == {
+        "status": "slot_taken"
+    }
     assert dump(conn, "appointments", "occupancy") == before
 
 
@@ -115,7 +124,7 @@ def test_an_unverified_caller_never_touches_an_existing_record(desk, conn):
     d = desk(seed.MARIA["phone"])
     hear(d, *offer(d))
     before = conn.execute("SELECT * FROM customers WHERE id = 1").fetchone()
-    result = d.run("book_slot", {"slot": "S1", **BOOKING, "name": "Maria Kestrel"}).result
+    result = d.run("book_slot", {"slot": "S1", **agree(d), "name": "Maria Kestrel"}).result
     row = conn.execute("SELECT * FROM appointments ORDER BY id DESC LIMIT 1").fetchone()
     assert row["customer_id"] != 1 and tuple(before) == tuple(
         conn.execute("SELECT * FROM customers WHERE id = 1").fetchone()
