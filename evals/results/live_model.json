@@ -1,0 +1,40 @@
+{
+ "about": {
+  "model": "gpt-6.2-sol",
+  "reached through": "a ChatGPT plan",
+  "date": "2026-12-25",
+  "what": "the caller's last sound to the desk's first sound of the answer, as the server counts it, in four recordings of one demo call"
+ },
+ "answered at once": [
+  2423,
+  2048,
+  2507,
+  2009,
+  2159,
+  2415,
+  2382,
+  2012,
+  2193,
+  2793,
+  2145,
+  2231
+ ],
+ "looked something up first": [
+  5450,
+  4737,
+  4034,
+  5163,
+  6619,
+  6286,
+  4862,
+  4688,
+  4739,
+  4951,
+  4676,
+  6185,
+  5759,
+  5200,
+  4417,
+  5066
+ ]
+}

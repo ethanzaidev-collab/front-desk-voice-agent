@@ -15,9 +15,11 @@
 | `dev_first_attempt.json`, `dev_second_attempt.json` | The 30 development calls, 29 right each time. They were used to improve the prompt, the checks and the scripted callers, so they prove nothing. |
 | `danger_dev.json` | The other half of the first sentences, used the same way. |
 
+`results/live_model.json` is something else: the answer times seen while the demo video was recorded with a real model. Nobody judged those calls.
+
 ```bash
 python -m evals.simulate --run evals/runs/test.json --show all    # read the calls
 python -m evals.danger --show                                     # first sentences, and what went wrong
 python -m evals.speech                                            # how well it hears; needs the speech models
-python -m evals.latency                                           # how fast it answers; needs a quiet machine
+python -m evals.latency                                           # how fast it answers; holds a call again if the machine was busy
 ```

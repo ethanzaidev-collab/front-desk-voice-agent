@@ -478,7 +478,6 @@ function Spoken({ event, active, cues, cut, onShow }: LineProps & { event: Extra
             href={`#${to}`}
             className="fact"
             data-fact={active && begins !== null ? to : undefined}
-            data-at={begins ?? undefined}
             onClick={(e) => {
               e.preventDefault();
               onShow();

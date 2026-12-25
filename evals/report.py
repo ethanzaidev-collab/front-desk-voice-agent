@@ -6,6 +6,7 @@ python -m evals.report
 from __future__ import annotations
 
 import json
+import statistics
 from pathlib import Path
 
 from . import danger
@@ -62,6 +63,25 @@ def calls() -> list[str]:
     ]
 
 
+def with_a_model() -> list[str]:
+    """What was seen while the demo was filmed. Few answers, one call: an impression, not a benchmark."""
+    live = json.loads((RESULTS / "live_model.json").read_text())
+    about, quick, slow = live["about"], live["answered at once"], live["looked something up first"]
+    assert about["model"] == "gpt-6.2-sol"
+
+    def spread(answers: list[int]) -> str:
+        low, middle, high = min(answers), statistics.median(answers), max(answers)
+        return f"{low / 1000:.1f} to {high / 1000:.1f} s, median {middle / 1000:.1f} s ({len(answers)} answers)"
+
+    return [
+        f"**With a language model**, as far as it was seen: in four recordings of one demo call, GPT-6.2 Sol, asked"
+        f" through {about['reached through']}, needed {spread(quick)} when it could answer at once, and"
+        f" {spread(slow)} when it had to look something up first, because then it is asked two or three times. That is"
+        ' slow for a phone call. The desk fills a longer wait with "Let me look at the calendar." No other model or'
+        " provider has been measured.",
+    ]
+
+
 def section() -> str:
     delay = json.loads((RESULTS / "latency.json").read_text())
     speech = json.loads((RESULTS / "speech_test.json").read_text())
@@ -80,8 +100,11 @@ def section() -> str:
         "",
         f"Of the median answer, about {parts['waiting']['p50_ms']} ms go into making sure the caller has finished,"
         f" {parts['hearing']['p50_ms']} ms into the last words and {parts['speaking']['p50_ms']} ms into speaking the"
-        " first sentence. **This is without a language model.** Its time comes on top and has not been measured yet, and"
-        " so do the network and the sound card.",
+        f" first sentence. The longest wait was {seconds(answer['max_ms'])}, after a line that did not sound finished."
+        " **This is without a language model.** Its time comes on top, and so do the network and the"
+        " sound card.",
+        "",
+        *with_a_model(),
         "",
         "**How well it hears**, on lines that were written after the settings were fixed, each spoken by five synthetic"
         " voices that are not used anywhere else (`python -m evals.speech`):",

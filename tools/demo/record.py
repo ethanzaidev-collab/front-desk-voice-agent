@@ -232,7 +232,7 @@ async def main() -> None:
               <p class="lead">Every time and price it says comes from the calendar and the price list.</p>
               <ul><li><b>Voice</b><span>Speech recognition and speech run on this machine, with open models</span></li>
                 <li><b>Language model</b><span>${model}</span></li>
-                <li><b>Phone line</b><span>Twilio ConversationRelay, tested with recorded messages, not on a live line</span></li>
+                <li><b>Phone line</b><span>Twilio ConversationRelay, tested with the messages from its documentation, not on a live line</span></li>
                 <li><b>Tests</b><span>${calls} test calls went right, played once in writing by ${player}. ${tests} automated tests</span></li></ul>
               <p class="link">github.com/ethanzaidev-collab/front-desk-voice-agent</p>
               <p class="small">Personal demo on synthetic data. The company is invented and every voice is synthetic.

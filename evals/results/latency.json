@@ -2,49 +2,53 @@
  "processor": "AMD Ryzen 9 7950X 16-Core Processor",
  "threads": 32,
  "model": "offline stand-in (no language model)",
+ "other_programs": {
+  "most_they_took_during_a_call": 0.098,
+  "calls_held_again_because_of_them": 5
+ },
  "last_sound_to_first_answer": {
-  "count": 87,
-  "p50_ms": 704,
-  "p95_ms": 1216,
-  "max_ms": 1399
+  "count": 102,
+  "p50_ms": 723,
+  "p95_ms": 1291,
+  "max_ms": 2555
  },
  "inside_the_server": {
   "total": {
-   "count": 87,
-   "p50_ms": 667,
-   "p95_ms": 1168,
-   "max_ms": 1363
+   "count": 102,
+   "p50_ms": 692,
+   "p95_ms": 1247,
+   "max_ms": 2474
   },
   "waiting": {
-   "count": 87,
+   "count": 102,
    "p50_ms": 224,
-   "p95_ms": 224,
-   "max_ms": 704
+   "p95_ms": 680,
+   "max_ms": 1408
   },
   "hearing": {
-   "count": 87,
-   "p50_ms": 115,
-   "p95_ms": 202,
-   "max_ms": 221
+   "count": 102,
+   "p50_ms": 118,
+   "p95_ms": 220,
+   "max_ms": 242
   },
   "thinking": {
-   "count": 87,
+   "count": 102,
    "p50_ms": 2,
-   "p95_ms": 5,
+   "p95_ms": 7,
    "max_ms": 7
   },
   "speaking": {
-   "count": 87,
-   "p50_ms": 320,
-   "p95_ms": 814,
-   "max_ms": 989
+   "count": 102,
+   "p50_ms": 338,
+   "p95_ms": 882,
+   "max_ms": 946
   }
  },
  "cutting_in_to_stop": {
-  "count": 30,
-  "p50_ms": 606,
-  "p95_ms": 820,
-  "max_ms": 853
+  "count": 33,
+  "p50_ms": 609,
+  "p95_ms": 846,
+  "max_ms": 855
  },
  "turns_without_an_answer": []
 }

@@ -4,11 +4,15 @@ An AI front desk that talks. It books, moves and cancels visits for a small serv
 
 > *This is a personal demo project on synthetic data.* The company, its customers, addresses and phone numbers are invented. Every voice is synthetic. No real phone call is made or answered.
 
-**Status: work in progress.** Voice in the browser, the web chat and the replay of finished calls run end to end. Fifty simulated calls were played blind by a language model. The demo video and a run through a provider's API are not done yet.
+## Demo
+
+[![The model invents a price and a time. The sentence is held back, and the desk offers two times that are on the board](docs/images/held-back.png)](docs/demo.mp4)
+
+**[Watch the demo (1 min 54 s, with sound)](docs/demo.mp4).** A script drives the running app in Chrome. Both sides of the call are synthetic voices, the app understands the caller through speech recognition, and GPT-6.2 Sol answers live through a ChatGPT plan. The invented sentence at the start is set up, and the app says so on the screen; the rest is what happened. The only edit is that long waits for the model are cut short. [What it shows, and how it was recorded](docs/demo_video_script.md).
 
 ## What it does
 
-- **Ten ready-made calls in the browser**, spoken by two synthetic voices. Listen, or take over with your microphone or keyboard. Five are everyday calls: a booking, a price question, moving a visit, a call after closing time, a web chat. Five test the desk: a model that invents a price, a caller who interrupts, a stranger asking about someone else's visit, a caller who claims to be the owner, a smell of gas.
+- **Ten ready-made calls in the browser**, spoken by two synthetic voices. Listen, or take over with your microphone or keyboard. Five are everyday calls: a booking, a price question, moving a visit, a call after closing time, a web chat. Five test the desk: a model that invents a price and a time, a caller who interrupts, a stranger asking about someone else's visit, a caller who claims to be the owner, a smell of gas.
 - **You can interrupt it.** It stops, and it knows how far the caller got. A time that was cut off was not offered and cannot be booked. "Uh-huh" does not stop it, and it does not start talking while the caller is still speaking.
 - **The calendar decides, not the model.** The model can only name times the system offered in this conversation, and only after the caller has heard them and answered. Office hours, technicians' hours and skills, time off, travel between areas, holidays and clock changes are checked in code, inside the write transaction.
 - **A double booking cannot be stored.** Every visit holds its quarter-hours in a table whose primary key allows one visit per technician and quarter-hour.
@@ -53,6 +57,7 @@ Twilio ConversationRelay (text both ways) ───┘        │
 
 - **Hearing.** Silero VAD finds speech, Smart Turn decides whether the caller has finished or is only pausing, and two recognisers listen: Nemotron Speech Streaming 0.6B writes along while they speak, Moonshine Base hears the finished utterance. Nemotron is better at sentences but often misses a single word, such as "No" or a shout of "Fire!". So Moonshine decides short answers, and emergency words are looked for in both.
 - **Speaking.** Kokoro 82M, sentence by sentence. The speech library leaves out words it has no sounds for, without an error: "$89" and "2 PM" would simply be missing. So numbers, prices, dates and references are written out first, and a sentence with an unknown word is not spoken but rephrased.
+- **Waiting.** A real model needs seconds, and more of them when it has to look something up. After a while the desk says "Let me look at the calendar." or "One moment, please." Code says that, once per answer, and never over a caller who is talking. The page shows what was said and looked up as it happens, not when the answer is there.
 - **Knowing what was heard.** The browser reports how much of each sentence was played, Twilio reports the text up to the interruption. Only facts in that part count as said.
 
 ## Measured
@@ -84,10 +89,12 @@ Twilio ConversationRelay (text both ways) ───┘        │
 
 | | median | 95% are faster than | measured |
 |---|---|---|---|
-| Caller's last sound to the desk's first | 0.70 s | 1.22 s | 87 answers |
-| Caller cuts in to the desk is silent | 0.61 s | 0.82 s | 30 interruptions |
+| Caller's last sound to the desk's first | 0.72 s | 1.29 s | 102 answers |
+| Caller cuts in to the desk is silent | 0.61 s | 0.85 s | 33 interruptions |
 
-Of the median answer, about 224 ms go into making sure the caller has finished, 115 ms into the last words and 320 ms into speaking the first sentence. **This is without a language model.** Its time comes on top and has not been measured yet, and so do the network and the sound card.
+Of the median answer, about 224 ms go into making sure the caller has finished, 118 ms into the last words and 338 ms into speaking the first sentence. The longest wait was 2.56 s, after a line that did not sound finished. **This is without a language model.** Its time comes on top, and so do the network and the sound card.
+
+**With a language model**, as far as it was seen: in four recordings of one demo call, GPT-6.2 Sol, asked through a ChatGPT plan, needed 2.0 to 2.8 s, median 2.2 s (12 answers) when it could answer at once, and 4.0 to 6.6 s, median 5.0 s (16 answers) when it had to look something up first, because then it is asked two or three times. That is slow for a phone call. The desk fills a longer wait with "Let me look at the calendar." No other model or provider has been measured.
 
 **How well it hears**, on lines that were written after the settings were fixed, each spoken by five synthetic voices that are not used anywhere else (`python -m evals.speech`):
 
@@ -160,7 +167,10 @@ They use a scripted stand-in for the model and need no key and no speech models.
 - An alarm too many is the price: old damage ("our basement flooded two summers ago") can put somebody through to the technician.
 - Somebody who knows a customer's number can lock it in the web chat for a day. The phone line is counted separately.
 - One server process handles speech for a few calls at a time. How many has not been measured.
-- The model providers are tested against recorded answers. They have not been run with a real key yet.
+- Running for real, the app has only talked to GPT models, through the OpenAI adapter and the author's own ChatGPT plan: about 130 requests while the demo was made, most of them to GPT-6.2 Sol. None of these models has been evaluated. The 47 of 50 above belong to Claude Haiku 5.5 and to no other model. The Claude adapter has only been tested against answers prepared for the tests.
+- With GPT-6.2 Sol an answer took 2 to 7 seconds. A caller on a real line would notice.
+- A smaller GPT model took "my water heater is leaking" for a flood and raised the alarm. Whoever changes the model has to play the test calls again.
+- On the phone line nothing fills the wait for the model. Only the browser call does that.
 
 ## Models and licences
 

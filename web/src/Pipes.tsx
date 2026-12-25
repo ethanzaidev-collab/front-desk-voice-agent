@@ -51,11 +51,14 @@ export function Pipes({ root, signal }: { root: RefObject<HTMLDivElement | null>
       const found = [...host.querySelectorAll<HTMLElement>("[data-fact]")].flatMap((fact) => {
         const name = fact.dataset.fact ?? "";
         const goal = host.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(name)}"]`);
-        // The end of its first line: the lines below may not have been said yet.
-        const boxes = [...fact.getClientRects()];
-        const box = boxes.findLast((b) => Math.abs(b.bottom - boxes[0].bottom) < 4);
+        // From the end of its first line, once that line has been said.
+        const words = [...fact.children].map((word) => ({ word, box: word.getBoundingClientRect() }));
+        const last = words.findLast(({ box }) => Math.abs(box.bottom - words[0].box.bottom) < 4);
+        const box = last?.box;
         if (!goal || !box || box.bottom < log.top + 8 || box.bottom > log.bottom) return [];
-        return [{ name, box, to: goal.getBoundingClientRect(), wait: Number(fact.dataset.at ?? 0) }];
+        return [
+          { name, box, to: goal.getBoundingClientRect(), wait: parseFloat((last.word as HTMLElement).style.animationDelay) || 0 },
+        ];
       });
       setPipes(
         found.map(({ name, box, to, wait }, i) => {

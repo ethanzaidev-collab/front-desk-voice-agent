@@ -1,4 +1,4 @@
-"""The two model providers, through their real client libraries, against recorded answers. No key and no network."""
+"""The two model providers, through their real client libraries, against prepared answers. No key and no network."""
 
 from __future__ import annotations
 
