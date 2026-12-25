@@ -29,6 +29,7 @@ export type CallEvent =
   | { type: "transfer"; reason: string; to: "office" | "on_call" }
   | { type: "status"; state: string; summary?: string; details?: { label: string; value: string }[] }
   | { type: "model_error" }
+  | { type: "hold"; text: string } // said to bridge a silence, not part of the answer
   // Only in spoken calls:
   | { type: "timing"; total: number; waiting: number; hearing: number; thinking: number; speaking: number }
   | { type: "interrupted"; heard: number; of: number }

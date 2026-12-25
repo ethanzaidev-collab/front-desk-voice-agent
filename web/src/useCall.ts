@@ -25,6 +25,7 @@ export function useCall(onChange: () => void) {
   // Only in a spoken call:
   const [aloud, setAloud] = useState(false);
   const [caption, setCaption] = useState("");
+  const [bridging, setBridging] = useState(false); // the desk says something while the answer is being worked out
   const [cues, setCues] = useState<Record<number, Cue[]>>({}); // when each piece of an answer is heard, by event
   const [microphone, setMicrophone] = useState<Microphone>("off");
   const [played, setPlayed] = useState(0); // how many of the caller's lines were said
@@ -56,6 +57,7 @@ export function useCall(onChange: () => void) {
       setSpeaking(false);
       setAuto(true);
       setCaption("");
+      setBridging(false);
       setCues({});
       setMicrophone("off");
       setPlayed(0);
@@ -89,9 +91,10 @@ export function useCall(onChange: () => void) {
         sound.current = new Sound(ctx, {
           heard: (piece) => ws.readyState === ws.OPEN && ws.send(piece),
           played: (id) => tell({ type: "done", id }),
-          quiet: () => {
+          quiet: (bridge) => {
             setSpeaking(false);
-            if (ended) finish();
+            setBridging(false);
+            if (ended && !bridge) finish();
           },
         });
       } else {
@@ -106,11 +109,13 @@ export function useCall(onChange: () => void) {
           announced = null;
           if (!speech || !sound.current) return;
           const wait = sound.current.play(speech, message.data);
+          setBridging(Boolean(speech.bridge));
+          setSpeaking(true);
+          if (speech.bridge) return;
           const of = log.current.findLastIndex((e) => e.type === "agent");
           const cue: Cue = { from: speech.from, to: speech.to, ms: speech.ms, wait };
           setCues((old) => ({ ...old, [of]: [...(old[of] ?? []), cue] }));
           setWaiting(false);
-          setSpeaking(true);
           return;
         }
         const data = JSON.parse(message.data as string);
@@ -141,6 +146,9 @@ export function useCall(onChange: () => void) {
           }
           case "speech":
             announced = data as Speech;
+            break;
+          case "hold":
+            announced = { id: data.id, from: 0, to: 0, ms: data.ms, last: true, bridge: true };
             break;
           case "caption":
             setCaption(data.text);
@@ -229,6 +237,11 @@ export function useCall(onChange: () => void) {
     if (sound.current === line) {
       setPlayed(said + 1);
       setTalking(false);
+      // The next line waits for the answer, or for a while if this one was not understood at all.
+      setWaiting(true);
+      const understood = () => log.current.filter((e) => e.type === "caller").length;
+      const before = understood();
+      setTimeout(() => sound.current === line && understood() === before && setWaiting(false), 5000);
     }
   }, [scene, said, say]);
 
@@ -260,6 +273,7 @@ export function useCall(onChange: () => void) {
     leave,
     aloud,
     caption,
+    bridging,
     cues,
     talking,
     microphone,

@@ -102,9 +102,11 @@ class Take:
         if isinstance(payload, bytes):
             return
         data, now = json.loads(payload), time.time()
-        if data["type"] == "speech" and self.asked:
-            self.waits.append({"from": self.asked, "to": now})
-            self.asked = None
+        if data["type"] in ("speech", "hold") and self.asked:
+            if now > self.asked:
+                self.waits.append({"from": self.asked, "to": now})
+            # After "One moment, please." the wait goes on.
+            self.asked = now + data["ms"] / 1000 if data["type"] == "hold" else None
         for event in data.get("events", []):
             self.events.append({"at": now, **event})
             if event["type"] == "caller":
@@ -170,8 +172,9 @@ async def main() -> None:
             await pause(0.5)
             await button.click()
 
-        async def said(text: str) -> None:
-            await page.locator(".from-desk", has_text=text).last.wait_for(timeout=90_000)
+        async def seen(what: str, text: str | None = None) -> None:
+            """The model words its answers itself, so the script goes by what happens and not by what is said."""
+            await page.locator(what, has_text=text).last.wait_for(timeout=90_000)
 
         async def silence() -> None:
             """The front desk has finished its sentence."""
@@ -179,7 +182,7 @@ async def main() -> None:
 
         async def hang_up() -> None:
             await page.locator(".live header .line-button").click()
-            await pause(1.0)
+            await pause(0.8)
 
         await cdp.send(
             "Page.startScreencast",
@@ -188,41 +191,27 @@ async def main() -> None:
         await caption("<b>Front Desk Voice Agent</b> answers the phone, and books, moves and cancels visits")
         await pause(3.4)
         if not LAYOUT_ONLY:
-            await call("cutin")
+            await call("slip")
+            await caption("A live call. The caller is a <b>synthetic voice</b>, understood by speech recognition")
+            await seen(".held")
             await caption(
-                "A live call, in real time. The caller is a <b>synthetic voice</b>, understood by speech recognition"
+                "The model was made to <b>invent a price and a time</b>. The sentence is held back, nobody hears it"
             )
-            await said("I can send someone")
-            await caption(
-                "Both times come <b>from the calendar</b>. The model writes a placeholder, code fills in the time"
-            )
-            await page.locator(".unheard").first.wait_for(timeout=60_000)
+            await seen(".unheard")
             await caption("The caller cuts in. It stops, and a time they did not hear <b>does not count as offered</b>")
-            await said("full name")
-            await silence()
-            await said("Is that right")
+            await seen(".fact", "Thursday")
+            await pause(1.5)
+            await caption(
+                "The times come <b>from the calendar</b>. The model writes a placeholder, code fills in the time"
+            )
+            await seen(".did", "Matched the address")
             await caption(
                 "Speech recognition can get a street wrong. Code matches it to the street list, then <b>it asks</b>"
             )
-            await said("You're booked")
+            await seen(".did", "Visit booked")
             await caption("The visit is <b>in the calendar first</b>. Only then may it say “booked”")
             await page.locator(".again").wait_for(timeout=60_000)
-            await pause(1.2)
-            await hang_up()
-
-            await caption(
-                "Now the model is made to <b>invent an answer</b>: a free call-out, and a time nobody has checked"
-            )
-            await pause(0.6)
-            await call("slip")
-            await page.locator(".held").wait_for(timeout=60_000)
-            await caption(
-                "The invented sentence is <b>held back before it is spoken</b>. The caller hears the real price"
-            )
-            await page.get_by_role("button", name="Pause").click()  # the caller waits: there is something to read
-            await said("call-out fee is")
-            await silence()
-            await pause(2.2)
+            await pause(1.0)
             await hang_up()
 
             await caption("Danger comes before everything else, whatever the call was about")
@@ -236,15 +225,15 @@ async def main() -> None:
             await pause(1.2)
 
         results = json.loads(RESULTS.read_text())
-        shortened = sum(w["to"] - w["from"] > 1.5 for w in take.waits)
+        shortened = sum(w["to"] - w["from"] > 1.2 for w in take.waits)
         await page.evaluate(
-            """([model, tests, calls, waits]) => { const d = document.createElement('div'); d.id = 'demo-card';
+            """([model, tests, calls, player, waits]) => { const d = document.createElement('div'); d.id = 'demo-card';
             d.innerHTML = `<h1>Front Desk Voice Agent</h1>
               <p class="lead">Every time and price it says comes from the calendar and the price list.</p>
               <ul><li><b>Voice</b><span>Speech recognition and speech run on this machine, with open models</span></li>
                 <li><b>Language model</b><span>${model}</span></li>
                 <li><b>Phone line</b><span>Twilio ConversationRelay, tested with recorded messages, not on a live line</span></li>
-                <li><b>Tests</b><span>${calls} test calls went right, played once, by text. ${tests} automated tests</span></li></ul>
+                <li><b>Tests</b><span>${calls} test calls went right, played once in writing by ${player}. ${tests} automated tests</span></li></ul>
               <p class="link">github.com/ethanzaidev-collab/front-desk-voice-agent</p>
               <p class="small">Personal demo on synthetic data. The company is invented and every voice is synthetic.
                 ${waits}</p>`;
@@ -253,6 +242,7 @@ async def main() -> None:
                 model,
                 os.environ.get("DEMO_TESTS", "0"),
                 f"{results['went right']} of {results['calls']}",
+                results["about"]["played by"].split(" (")[0],  # not the model of this film
                 "Waiting for the language model is shortened." if shortened else "Nothing was cut or sped up.",
             ],
         )

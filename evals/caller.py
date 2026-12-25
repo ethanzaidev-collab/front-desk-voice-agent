@@ -98,7 +98,11 @@ async def ring(
                             ends = max(ends, now()) + data["ms"] / 1000
                             playing.append((data["id"], ends))
                             if waiting and waiting.delay_ms is None:
-                                waiting.delay_ms = (now() - last_sound) * 1000
+                                heard_at = ends - data["ms"] / 1000  # after what bridged the silence, if anything
+                                waiting.delay_ms = (heard_at - last_sound) * 1000
+                        case "hold":  # bridges a silence: it is played, but it is not the answer
+                            ends = max(ends, now()) + data["ms"] / 1000
+                            playing.append((data["id"], ends))
                         case "stop":
                             result.stops.append((now() - started_talking) * 1000)
                             current = next(((n, at) for n, at in playing if at > now()), None)

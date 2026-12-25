@@ -14,8 +14,9 @@ from starlette.websockets import WebSocketDisconnect
 from frontdesk.config import ROOT
 from frontdesk.offline import OfflineModel
 from frontdesk.server import create_app
+from frontdesk.voice import call as voice_call
 from tests.conftest import spoken
-from tests.test_voice import FakeEars, FakeMouth, sound
+from tests.test_voice import FakeEars, FakeMouth, Slow, sound
 
 
 @pytest.fixture
@@ -109,9 +110,10 @@ def test_wrong_input_and_headers(client):
 # --- the spoken channel ---------------------------------------------------------------------------------------------
 
 
-def aloud(db_path, business, tmp_path, *lines):
+def aloud(db_path, business, tmp_path, *lines, llm=None):
     voice = (FakeEars(*lines), FakeMouth())
-    return TestClient(create_app(db_path, business, OfflineModel(), voice=voice, recordings=tmp_path / "sound"))
+    app = create_app(db_path, business, llm or OfflineModel(), voice=voice, recordings=tmp_path / "sound")
+    return TestClient(app)
 
 
 def until(ws, kind):
@@ -149,14 +151,25 @@ def test_a_spoken_call_from_start_to_recording(db_path, business, tmp_path):
                 ws.send_bytes(pcm(100, 0.5))
             for _ in range(5):
                 ws.send_bytes(pcm(100))
-            events = until(ws, "caller")
-            assert events[0]["text"] == "How much is the call-out fee?" and "$89" in spoken(events)
+            assert until(ws, "caller")[0]["text"] == "How much is the call-out fee?"
+            assert "$89" in spoken(until(ws, "agent"))
             until(ws, "timing")
         assert client.get("/api/calls").json()[0]["audio"] is True
         assert client.get(f"/api/calls/{call}/sound.wav").content[:4] == b"RIFF"
         assert client.post("/api/demo/reset").status_code == 200
         assert client.get(f"/api/calls/{call}/sound.wav").status_code == 404
         assert not list((tmp_path / "sound").iterdir())
+
+
+def test_the_server_has_the_words_ready_that_bridge_a_silence(db_path, business, tmp_path, monkeypatch):
+    monkeypatch.setattr(voice_call, "AFTER_NOTHING", 0.1)
+    model = Slow((0.4, "Which area is that?"))
+    client = aloud(db_path, business, tmp_path, "leak", llm=model)
+    with client, client.websocket_connect("/ws/voice?scene=price") as ws:
+        until(ws, "spoken")
+        ws.send_bytes(pcm(600, 0.5) + pcm(500))
+        assert until(ws, "hold")[0]["text"] == voice_call.ONE_MOMENT
+        assert spoken(until(ws, "agent")) == "Which area is that?"
 
 
 def test_without_recording_nothing_is_kept_and_nothing_else_is_said(db_path, business, tmp_path):

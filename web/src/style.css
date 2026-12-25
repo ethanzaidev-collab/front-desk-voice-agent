@@ -284,6 +284,10 @@ h2 {
 .from-desk p {
   font-weight: 500;
 }
+.bridge p {
+  font-weight: 400;
+  color: var(--night-soft);
+}
 .from-desk strong {
   font-weight: 650;
 }

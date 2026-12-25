@@ -64,6 +64,10 @@ class Conversation:
         self.unsayable = unsayable  # words of a sentence the voice does not know
         self.recorded = recorded  # the audio is kept, so the greeting has to say so
         self.removed = False  # the customer had their data deleted during the call
+        # A voice channel can fill the silence. It is asked again and again while the model is thinking, with the tool
+        # that was used last, and says what it is telling the caller, if anything.
+        self.holding: Callable[[str | None], str | None] = lambda tool: None
+        self.tell: Callable[[Event], None] = lambda event: None  # hears of every event at once, not after the turn
         self._urgent = threading.Event()  # an emergency was heard while an earlier turn is still being worked out
         self._gone = False
         self._model = ThreadPoolExecutor(1)
@@ -197,9 +201,9 @@ class Conversation:
         return s.turn > limits.max_turns or s.clock.now() - s.started > timedelta(minutes=limits.max_minutes)
 
     def _answer(self, said: str) -> None:
-        system, held_back = system_prompt(self.business, self.session), 0
+        system, held_back, tool = system_prompt(self.business, self.session), 0, None
         for _ in range(self.business.limits.max_model_steps):
-            reply = self._ask(system)
+            reply = self._ask(system, tool)
             if self._urgent.is_set() or self._gone:
                 return  # the turn that is waiting is an emergency, or nobody is there any more
             if reply is None:
@@ -208,6 +212,7 @@ class Conversation:
             if reply.calls:
                 if self._use_tools(reply.calls, said, reply.raw):
                     return
+                tool = reply.calls[-1].name
                 continue
             done = self.session.done - ({"book", "move"} if self.session.called_off else set())
             problems = (
@@ -230,7 +235,7 @@ class Conversation:
             self.session.history.append({"role": "notice", "text": facts.explain(problems)})
         self._fallback(said)
 
-    def _ask(self, system: str) -> Reply | None:
+    def _ask(self, system: str, tool: str | None = None) -> Reply | None:
         """The model's next step, or None if it failed or an emergency came in while it was thinking."""
         if self._urgent.is_set() or self._gone:
             return None
@@ -238,6 +243,8 @@ class Conversation:
         while not wait([asked], timeout=0.05).done:
             if self._urgent.is_set() or self._gone:
                 return None
+            if words := self.holding(tool):
+                self._emit("hold", text=words)
         try:
             return asked.result()
         except ModelError as error:
@@ -381,6 +388,7 @@ class Conversation:
             s.state, self.removed = "ended", True
             raise CallRemoved(s.call_id) from None
         self._events.append({"type": type_, **payload})
+        self.tell(self._events[-1])
 
     def _flush(self) -> list[Event]:
         events, self._events = self._events, []

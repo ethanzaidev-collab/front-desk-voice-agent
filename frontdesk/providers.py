@@ -16,6 +16,8 @@ from .llm import Call, ModelError, Reply
 MAX_TOKENS = 1024  # answers are one or two sentences; the rest is room for the model to think
 TIMEOUT = 20.0  # seconds. A caller does not wait longer, a colleague takes over
 OPENING = "(The call has been connected.)"
+# GPT-6.2 Sol otherwise opens with "Sorry, I gave you the wrong information". Claude Haiku 5.5 never did in its test calls.
+NOBODY_HEARD = "\nThe caller heard none of that sentence. Do not apologise for it or mention it."
 _MARK = re.compile("system_note", re.I)
 
 
@@ -143,6 +145,8 @@ class OpenAIModel:
                 case "tool":
                     result = json.dumps(item["result"], ensure_ascii=False)
                     out.append({"type": "function_call_output", "call_id": item["id"], "output": result})
+                case "notice":
+                    out.append({"role": "user", "content": _words(item | {"text": item["text"] + NOBODY_HEARD})})
                 case _:
                     out.append({"role": "user", "content": _words(item)})
         return out

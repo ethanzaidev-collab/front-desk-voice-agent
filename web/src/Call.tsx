@@ -105,6 +105,7 @@ interface LiveProps {
 
 export function Live({ desk, call, scene, shown, onShow, onAgain, onOpen }: LiveProps) {
   const { events, phase, waiting, speaking, auto, setAuto, next, problem, say, leave, aloud, caption, cues, microphone } = call;
+  const { bridging } = call;
   const [text, setText] = useState("");
   const log = useRef<HTMLDivElement>(null);
   const live = phase === "live";
@@ -114,7 +115,8 @@ export function Live({ desk, call, scene, shown, onShow, onAgain, onOpen }: Live
 
   // What follows an answer waits until the answer has been said.
   const answer = events.findLastIndex((e) => e.type === "agent");
-  const holding = aloud && live && answer >= 0 && cutAt(events, answer) === undefined && (speaking || !cues[answer]);
+  const holding =
+    aloud && live && answer >= 0 && cutAt(events, answer) === undefined && ((speaking && !bridging) || !cues[answer]);
   const begun = holding && !cues[answer] ? answer - 1 : answer;
   const visible = (event: CallEvent, i: number) => !holding || i <= begun || event.type === "caller";
 
@@ -176,7 +178,7 @@ export function Live({ desk, call, scene, shown, onShow, onAgain, onOpen }: Live
             <p>{caption}…</p>
           </div>
         )}
-        {waiting && !caption && (
+        {waiting && !caption && events.at(-1)?.type !== "hold" && (
           <p className="did pending" aria-hidden="true">
             Checking…
           </p>
@@ -220,6 +222,8 @@ export function Live({ desk, call, scene, shown, onShow, onAgain, onOpen }: Live
                   Play
                 </button>
               </>
+            ) : events.some((e) => e.type === "emergency") ? (
+              <p>The safety text cannot be interrupted.</p>
             ) : (
               <p>
                 {desk.model.startsWith("offline") ? "The offline stand-in knows these situations and little else." : "Your turn."}
@@ -331,6 +335,8 @@ export function Line({ event, chat, active, cues, cut, timing, missed, onShow }:
           </pre>
         </details>
       );
+    case "hold":
+      return <Bridge text={event.text} />;
     case "interrupted":
       return <p className="did">{missed}</p>;
     case "blocked":
@@ -382,6 +388,16 @@ export function Line({ event, chat, active, cues, cut, timing, missed, onShow }:
     default:
       return null;
   }
+}
+
+/** Said by code while the model is still thinking. */
+function Bridge({ text }: { text: string }) {
+  return (
+    <div className="line from-desk bridge">
+      <b>Front desk</b>
+      <p>{text}</p>
+    </div>
+  );
 }
 
 function Timing({ event }: { event: Extract<CallEvent, { type: "timing" }> }) {

@@ -15,7 +15,7 @@ from pathlib import Path
 
 import imageio_ffmpeg
 
-SLOW, KEEP = 1.5, 1.0  # seconds
+SLOW, KEEP = 1.2, 0.8  # seconds
 
 take, out = Path(sys.argv[1]), Path(sys.argv[2])
 out.parent.mkdir(parents=True, exist_ok=True)
@@ -23,6 +23,7 @@ data = json.loads((take / "take.json").read_text())
 frames, sound = data["frames"], data["sound"]
 start, end = frames[0]["t"], frames[-1]["t"]
 cuts = [(w["from"] + KEEP / 2, w["to"] - KEEP / 2) for w in data["waits"] if w["to"] - w["from"] > SLOW]
+assert bool(cuts) == bool(data["shortened"]), "the end card says something else about the waits"
 
 
 def film(t: float) -> float:

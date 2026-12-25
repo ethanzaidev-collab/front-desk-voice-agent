@@ -25,7 +25,8 @@ from frontdesk.server import unsayable
 from frontdesk.session import Session
 from frontdesk.times import say_day, say_money, say_time
 from frontdesk.voice import HEAR_RATE, SAY_RATE, local
-from frontdesk.voice.call import VoiceCall, characters_heard, only_nodding
+from frontdesk.voice import call as voice_call
+from frontdesk.voice.call import AT_THE_CALENDAR, HOLDING, ONE_MOMENT, VoiceCall, characters_heard, only_nodding
 from frontdesk.voice.listener import Listener
 from frontdesk.voice.recording import Recording
 from frontdesk.voice.speakable import Pronouncer, Unspeakable, in_words, sentences
@@ -118,7 +119,7 @@ def test_everything_the_desk_says_by_itself_can_be_said(business):
         pytest.skip("speech models are not installed")
     voice = Pronouncer(load_dictionary(path), business.pronunciations)
     texts = [engine.TRANSFER, engine.CANNOT_ANSWER_OPEN, engine.CANNOT_ANSWER_CLOSED, engine.LIMIT_OPEN]
-    texts += [engine.LIMIT_CLOSED, business.spoken_name, *written_in(offline), *written_in(engine)]
+    texts += [*HOLDING, engine.LIMIT_CLOSED, business.spoken_name, *written_in(offline), *written_in(engine)]
     texts += [e.script for e in business.emergencies.values()] + [a.name for a in business.areas.values()]
     texts += [*business.streets, "14B Kettle Lane, apartment C", "205 Anvil Road, apartment 3"]
     texts += [t.name for t in business.technicians.values()] + [s.name for s in business.services.values()]
@@ -224,8 +225,8 @@ class Client:
     async def json(self, message):
         json.dumps(message)
         self.log.append(message)
-        if message["type"] == "speech":
-            self.speech.append(message)
+        if message["type"] in ("speech", "hold"):
+            self.speech += [message] if message["type"] == "speech" else []
             if self.plays:
                 asyncio.get_running_loop().call_soon(self._done, message["id"])
 
@@ -247,13 +248,14 @@ class Client:
 def ring(business, conn, clock):
     """ring(test, ears, model) runs an async test against a call that has been answered."""
 
-    def run(scenario, ears, model=None, number=seed.NEW_CALLER, plays=True, mouth=None):
+    def run(scenario, ears, model=None, number=seed.NEW_CALLER, plays=True, mouth=None, recording=None, ahead=False):
         async def main():
             client = Client(plays)
             mouth_ = mouth or FakeMouth()
             session = Session("phone", clock, number)
             talk = Conversation(business, conn, session, model or OfflineModel(), mouth_.missing)
-            call = VoiceCall(talk, ears, mouth_, client.json, client.audio)
+            holding = {words: mouth_.say(words) for words in HOLDING} if ahead else None
+            call = VoiceCall(talk, ears, mouth_, client.json, client.audio, recording, holding)
             client.call = call
             await call.start()
             await rest(call)
@@ -737,3 +739,144 @@ def test_a_sentence_the_voice_fails_at_does_not_silence_the_rest(ring, business)
 def test_a_business_file_with_words_the_voice_cannot_say_is_refused(business):
     voice = FakeMouth(unknown=["Kettle", "alert"])
     assert unsayable(business, voice.missing) == ["Kettle", "alert"] and not unsayable(business, FakeMouth().missing)
+
+
+# --- bridging a silence ---------------------------------------------------------------------------------------------
+
+
+class Slow(Script):
+    """A model that needs a while for some of its steps."""
+
+    def __init__(self, *steps):
+        super().__init__(*[step for _, step in steps])
+        self.delays, self.told = [delay for delay, _ in steps], []
+
+    def reply(self, system, history, tools):
+        self.told.append(json.dumps(history, default=str))
+        time.sleep(self.delays.pop(0))
+        return super().reply(system, history, tools)
+
+
+@pytest.fixture
+def impatient(monkeypatch):
+    """The silence at the end of a turn already takes 0.2 s, so a bridge after a tool is due at once."""
+    monkeypatch.setattr(voice_call, "AFTER_A_TOOL", 0.05)
+    monkeypatch.setattr(voice_call, "AFTER_NOTHING", 0.9)
+
+
+async def one_turn(call, client):
+    await speak(call)
+    await rest(call)
+
+
+OFFER = "I have {S1}. Does that suit you?"
+
+
+def test_a_slow_look_at_the_calendar_is_bridged_once(ring, impatient, tmp_path, conn):
+    model = Slow((0, SLOTS), (0.5, OFFER))
+    recording = Recording(tmp_path, "a" * 16)
+    _, client = ring(one_turn, FakeEars("leak in Millrace"), model, recording=recording, ahead=True)
+    assert client.types().count("hold") == 1 and [e["text"] for e in client.events("hold")] == [AT_THE_CALENDAR]
+    assert not any(AT_THE_CALENDAR in seen for seen in model.told)
+    stored = [(row["type"], json.loads(row["payload"])) for row in conn.execute("SELECT * FROM events ORDER BY seq")]
+    order = [kind for kind, _ in stored if kind in ("caller", "tool", "hold", "agent")]
+    assert order == ["agent", "caller", "tool", "hold", "agent"]
+    # The clock of the record stands still in tests, so the answer starts where the bridge ends: it is said to its end.
+    length = len(AT_THE_CALENDAR) * 50
+    after = stored[[kind for kind, _ in stored].index("hold") :]
+    assert next(payload["at"] for kind, payload in after if kind == "spoken") == length
+    assert client.events("timing")[0]["total"] >= length
+
+
+def test_after_an_interruption_the_record_does_not_wait_for_an_old_bridge(ring, impatient, tmp_path):
+    async def scenario(call, client):
+        await one_turn(call, client)
+        await asyncio.sleep(len(AT_THE_CALENDAR) * 0.05)  # until the bridge has been said
+        await one_turn(call, client)
+
+    model = Slow((0, SLOTS), (0.5, OFFER), (0, "Which day suits you?"))
+    recording = Recording(tmp_path, "a" * 16)
+    ears = FakeEars("leak in Millrace", "no, another day")
+    _, client = ring(scenario, ears, model, plays=False, recording=recording, ahead=True)
+    assert client.types().count("hold") == 1 and client.events("spoken")[-1]["at"] == 0  # the clock stands still
+
+
+def test_sound_always_follows_its_announcement(ring):
+    """The client takes the next piece of sound for what was announced last."""
+
+    async def scenario(call, client):
+        order = []
+
+        async def json(message):
+            order.append(message["type"])
+            await asyncio.sleep(0.02)
+
+        async def audio(data):
+            order.append("sound")
+
+        call.send_json, call.send_audio = json, audio
+        await asyncio.gather(*(call._say_meanwhile(words, call._answer) for words in HOLDING))
+        assert order == ["hold", "sound", "hold", "sound"]
+
+    ring(scenario, FakeEars(), ahead=True)
+
+
+@pytest.mark.parametrize("seconds", [0, 0.4])
+def test_no_word_is_wasted_on_a_quick_answer(ring, impatient, seconds):
+    _, client = ring(one_turn, FakeEars("leak in Millrace"), Slow((seconds, "Which area is that?")), ahead=True)
+    assert "hold" not in client.types()
+
+
+def test_a_bridge_that_comes_too_late_is_not_said(ring):
+    async def scenario(call, client):
+        await call._say_meanwhile(ONE_MOMENT, call._answer - 1)  # meant for a turn the caller has already left behind
+        assert "hold" not in client.types()
+
+    ring(scenario, FakeEars(), ahead=True)
+
+
+def test_a_slow_model_without_a_tool(ring, impatient):
+    _, client = ring(one_turn, FakeEars("leak"), Slow((1.0, "Which area is that?")), ahead=True)
+    assert client.types().count("hold") == 1 and [e["text"] for e in client.events("hold")] == [ONE_MOMENT]
+
+
+def test_nothing_is_bridged_over_a_caller_who_talks_again(ring, impatient):
+    async def scenario(call, client):
+        await speak(call)
+        await speak(call, 300, 0)  # and goes on
+        await asyncio.sleep(0.4)
+        assert "hold" not in client.types()
+        await speak(call, 100)
+        await rest(call)
+
+    model = Slow((0, SLOTS), (0.3, OFFER), (0, "Which day?"))
+    ring(scenario, FakeEars("leak in Millrace", "or wait"), model, ahead=True)
+
+
+def test_an_emergency_stops_the_bridge(ring, impatient, business):
+    async def scenario(call, client):
+        await speak(call)
+        while "hold" not in client.types():
+            await asyncio.sleep(0.01)
+        await speak(call, 300)
+        await rest(call)
+
+    model = Slow((0, SLOTS), (0.5, OFFER))
+    _, client = ring(scenario, FakeEars("leak in Millrace", "I smell gas"), model, plays=False, ahead=True)
+    after = client.types()[client.types().index("hold") :]
+    assert after.index("stop") < after.index("speech")
+    assert plain(client.events("agent")[-1]["segments"]) == business.emergencies["gas"].script
+
+
+def test_the_client_hears_of_things_when_they_happen(ring):
+    """With a slow model the caller's own words would otherwise appear only together with the answer."""
+
+    async def scenario(call, client):
+        await speak(call)
+        await asyncio.sleep(0.3)  # the model is still thinking about its second step
+        assert [e["type"] for e in client.events()][-2:] == ["caller", "tool"]
+        await rest(call)
+
+    _, client = ring(scenario, FakeEars("leak in Millrace"), Slow((0, SLOTS), (0.6, OFFER)))
+    sent = [e["type"] for e in client.events()]
+    assert [sent.count(kind) for kind in ("caller", "tool", "timing")] == [1, 1, 1] and sent.count("agent") == 2

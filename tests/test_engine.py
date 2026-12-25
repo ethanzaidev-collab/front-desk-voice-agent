@@ -115,7 +115,8 @@ def test_scene_slip(talk, business):
     events = c.turn(SCENES["slip"].lines[0])
     assert kinds(events) == ["caller", "tool", "blocked", "agent"]
     assert {r["code"] for r in events[2]["reasons"]} == {"literal_number", "literal_date", "price_promise"}
-    assert spoken(events).startswith("The call-out fee is $89.")
+    assert "free of charge" not in spoken(events) and "Friday" not in spoken(events)
+    assert spoken(events).startswith("I can send someone Tuesday, January 12th at 12:30 PM")
 
 
 def test_every_greeting_says_it_is_a_machine_and_keeps_a_record(talk, business):

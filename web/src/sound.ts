@@ -6,6 +6,7 @@ export interface Speech {
   to: number;
   ms: number;
   last: boolean;
+  bridge?: boolean; // said while the answer is still being worked out
 }
 
 interface Playing extends Speech {
@@ -17,7 +18,7 @@ interface Playing extends Speech {
 interface Handlers {
   heard: (piece: ArrayBuffer) => void; // 16 kHz audio for the front desk
   played: (id: number) => void; // everything up to this sentence was played
-  quiet: () => void; // nothing left to play
+  quiet: (bridge: boolean) => void; // nothing left to play; after a bridge, the answer is still to come
 }
 
 const SAY_RATE = 24_000;
@@ -80,7 +81,7 @@ export class Sound {
       this.queue = this.queue.filter((other) => other !== item);
       this.lastPlayed = item.id;
       this.on.played(item.id);
-      if (item.last) this.on.quiet(); // otherwise the next sentence is on its way
+      if (item.last && !this.queue.length) this.on.quiet(Boolean(item.bridge)); // else the next sentence is on its way
     };
     source.start(starts);
     return (starts - this.ctx.currentTime + this.delay) * 1000;
@@ -100,7 +101,7 @@ export class Sound {
     this.queue = [];
     for (const item of stopped) item.source.stop();
     this.duck(false);
-    if (stopped.length) this.on.quiet();
+    if (stopped.length) this.on.quiet(stopped.every((item) => item.bridge));
     return at;
   }
 

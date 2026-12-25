@@ -351,7 +351,7 @@ def create_app(
         await socket.accept()
         generation, talk = state["generation"], open_call(SCENES[scene], sound=True)
         keep = Recording(recordings, talk.session.call_id) if business.keep_audio else None
-        call = VoiceCall(talk, *voice, socket.send_json, socket.send_bytes, keep)
+        call = VoiceCall(talk, *voice, socket.send_json, socket.send_bytes, keep, said_ahead())
         try:
             await socket.send_json({"type": "started", "call": talk.session.call_id})
             await call.start()
@@ -378,6 +378,16 @@ def create_app(
 
     if line:
         _phone_routes(app, line, business, lambda s: Conversation(business, connect(path), s, llm), seat, full)
+
+    @lru_cache(maxsize=1)
+    def said_ahead() -> dict[str, Any]:
+        """The words that bridge a silence. They have to be there at once, so they are spoken in advance."""
+        from .voice.call import HOLDING
+
+        return {words: voice[1].say(words) for words in HOLDING}
+
+    if voice:
+        said_ahead()
 
     @lru_cache(maxsize=64)
     def caller_line(scene: str, number: int) -> bytes:

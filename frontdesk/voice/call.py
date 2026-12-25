@@ -5,6 +5,7 @@ by sentence, and reports back how much of each answer the caller really heard.
 
 Messages to the client (JSON, each "speech" is followed by one binary message with 16-bit audio at 24 kHz):
     events, caption, speech {id, from, to, ms, last}, duck, unduck, stop
+    hold {id, ms}        words to bridge a silence, also followed by their audio. They are no part of the answer
 Messages from the client: binary 16-bit audio at 16 kHz, and JSON
     done {id}            everything up to sentence id was played
     stopped {id, ms}     playback stopped ms into sentence id
@@ -58,6 +59,12 @@ EAGER_MS = 1500  # "yeah" this close to the end of a question is the answer to i
 AHEAD_SECONDS = 20  # a microphone cannot send sound faster than time passes; more than this is not one
 MARGIN_MS = 150  # a word counts as heard only if this much was played after it
 
+# Said once per answer when the model is slow, so that nobody talks to a silent line. A look at the calendar needs the
+# model twice, and people expect to wait for it; anything else has to be slower before it is worth a word.
+AT_THE_CALENDAR, ONE_MOMENT = "Let me look at the calendar.", "One moment, please."
+HOLDING = (AT_THE_CALENDAR, ONE_MOMENT)
+AFTER_A_TOOL, AFTER_NOTHING = 1.2, 2.5  # seconds since the caller's last sound
+
 
 def only_nodding(text: str, unfinished: bool = False) -> bool:
     """Nothing but sounds of listening. In a live caption the last word may still be growing into one."""
@@ -88,8 +95,10 @@ class VoiceCall:
         send_json: Callable[[dict[str, Any]], Awaitable[None]],
         send_audio: Callable[[bytes], Awaitable[None]],
         recording: Recording | None = None,
+        holding: dict[str, np.ndarray] | None = None,
     ) -> None:
         conversation.session.confirms_playback = True
+        conversation.holding = self._hold
         self.conversation = conversation
         self.listener = Listener(ears)
         self.mouth = mouth
@@ -113,12 +122,18 @@ class VoiceCall:
         self._silence_began = 0.0
         self._began, self._received = time.perf_counter(), 0
         self._nod: tuple[float, Heard] | None = None
+        self._holding = holding or {}  # the words of HOLDING, spoken in advance
+        self._may_hold = False  # an answer is being worked out, and nothing was said to bridge the silence yet
+        self._hold_until = 0.0
+        self._pair = asyncio.Lock()  # audio follows its announcement at once
+        self._loop: asyncio.AbstractEventLoop | None = None
         self._floor = asyncio.Event()  # set while the caller is not talking
         self._floor.set()
 
     # --- in ----------------------------------------------------------------------------------------------------
 
     async def start(self) -> None:
+        self._loop = asyncio.get_running_loop()
         self._spawn(self._respond(self.conversation.start))
 
     async def audio(self, data: bytes) -> None:
@@ -177,14 +192,24 @@ class VoiceCall:
         return task
 
     async def _think(self, step: Callable[..., list[Event]], *args: Any, **more: Any) -> list[Event]:
-        """Run a step of the conversation. What it did is reported even if nobody waits for the answer any more."""
+        """Run a step of the conversation. The client hears of everything the moment it happens: a model can take
+        seconds, and what the caller said or what was looked up should not wait for the answer. It is reported even if
+        nobody waits for the answer any more.
+        """
+        loop, news = asyncio.get_running_loop(), asyncio.Queue()
+
+        def run() -> list[Event]:
+            self.conversation.tell = lambda event: loop.call_soon_threadsafe(news.put_nowait, event)
+            return step(*args, **more)
+
+        running = loop.run_in_executor(self._mind, run)
+        running.add_done_callback(lambda _: news.put_nowait(None))  # comes after everything the step has told
+        while (event := await news.get()) is not None:
+            await self.send_json({"type": "events", "events": [event]})
         try:
-            events = await asyncio.get_running_loop().run_in_executor(self._mind, lambda: step(*args, **more))
+            return await running
         except CallRemoved:
             return []
-        if events:
-            await self.send_json({"type": "events", "events": events})
-        return events
 
     async def _finished_speaking(self) -> None:
         if self._speaking and self._all_sent and self._sent and self._done == self._sent[-1].id:
@@ -229,13 +254,19 @@ class VoiceCall:
         """Stop talking, and find out how much was heard."""
         self._answer += 1
         if not self._speaking:
+            if time.perf_counter() < self._hold_until:
+                await self._stop_playing()
             return
         self._speaking = self._answering = False  # from here on "okay" is an answer again
         self._stopped = asyncio.get_running_loop().create_future()
+        await self._stop_playing()
+        self._settling = self._spawn(self._settle(self._stopped, list(self._sent)))
+
+    async def _stop_playing(self) -> None:
+        self._hold_until = 0.0
         await self.send_json({"type": "stop"})
         if self.recording:
             self.recording.cut(self.conversation.elapsed_ms())
-        self._settling = self._spawn(self._settle(self._stopped, list(self._sent)))
 
     async def _settle(self, stopped: asyncio.Future[tuple[int, float]], sent: list[Sentence]) -> None:
         try:
@@ -245,6 +276,35 @@ class VoiceCall:
         await self._think(self.conversation.played, characters_heard(sent, number, ms))
 
     # --- out ---------------------------------------------------------------------------------------------------
+
+    def _hold(self, tool: str | None) -> str | None:
+        """The model is still thinking. Asked by the conversation, on its thread: what is the caller told meanwhile?"""
+        words = AT_THE_CALENDAR if tool == "find_slots" else ONE_MOMENT
+        waited = time.perf_counter() - self._silence_began
+        if waited < (AFTER_A_TOOL if tool else AFTER_NOTHING) or words not in self._holding:
+            return None
+        if not self._may_hold or not self._floor.is_set():
+            return None
+        self._may_hold = False
+        self._loop.call_soon_threadsafe(self._spawn, self._say_meanwhile(words, self._answer))
+        return words
+
+    async def _say_meanwhile(self, words: str, mine: int) -> None:
+        async with self._pair:
+            if mine != self._answer or self._speaking:
+                return  # the caller has gone on talking, or the answer is there after all
+            audio = self._holding[words]
+            self._ids += 1
+            ms = len(audio) / SAY_RATE * 1000
+            self._hold_until = time.perf_counter() + ms / 1000
+            if self.recording:
+                self.recording.desk(self.conversation.elapsed_ms(), audio, first=True)
+            with suppress(WebSocketDisconnect, RuntimeError):  # the caller hung up
+                await self.send_json({"type": "hold", "id": self._ids, "ms": round(ms)})
+                await self._send_sound(audio)
+
+    async def _send_sound(self, audio: np.ndarray) -> None:
+        await self.send_audio((np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes())
 
     async def _respond(self, step: Callable[..., list[Event]], heard: Heard | None = None) -> None:
         try:
@@ -265,8 +325,9 @@ class VoiceCall:
             ago = heard.speech_ms + heard.silence_ms + heard.recognised_ms
             at = max(0, self.conversation.elapsed_ms() - round(ago))
             await self._think(self.conversation.note, "spoke", at=at, ms=heard.speech_ms)
+        self._may_hold, self._hold_until = True, 0.0
         events = await self._think(step, *([heard.text, heard.others] if heard else []))
-        decided = time.perf_counter()
+        self._may_hold, decided = False, time.perf_counter()
         answer = next((e for e in events if e["type"] == "agent"), None)
         if mine != self._answer and not (answer and not answer["interruptible"]):
             return  # the caller has gone on talking; only a safety text is said anyway
@@ -288,20 +349,21 @@ class VoiceCall:
                 await self._floor.wait()  # never start over somebody who is talking
             if mine != self._answer and self._interruptible:
                 return
-            self._ids += 1
-            sentence = Sentence(self._ids, start, end, len(audio) / SAY_RATE * 1000)
-            self._sent.append(sentence)
-            self._speaking = True
-            self._all_sent = index == len(spans) - 1
-            at = self.conversation.elapsed_ms()
-            if self.recording:
-                at = self.recording.desk(at, audio, first=index == 0)
-            speech = {"id": sentence.id, "from": start, "to": end, "ms": round(sentence.ms), "last": self._all_sent}
-            await self.send_json({"type": "speech", **speech})
-            await self.send_audio((np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes())
+            async with self._pair:
+                self._ids += 1
+                sentence = Sentence(self._ids, start, end, len(audio) / SAY_RATE * 1000)
+                self._sent.append(sentence)
+                self._speaking = True
+                self._all_sent = index == len(spans) - 1
+                at = self.conversation.elapsed_ms()
+                if self.recording:  # what bridged the silence is said to its end first
+                    at = self.recording.desk(at, audio, first=index == 0 and not self._hold_until)
+                speech = {"id": sentence.id, "from": start, "to": end, "ms": round(sentence.ms), "last": self._all_sent}
+                await self.send_json({"type": "speech", **speech})
+                await self._send_sound(audio)
             await self._think(self.conversation.note, "spoken", at=at, **speech)
             if index == 0 and heard:
-                now = time.perf_counter()
+                now = max(time.perf_counter(), self._hold_until)
                 timing = {
                     "total": now - self._silence_began,  # from their last sound to our first
                     "waiting": heard.silence_ms / 1000,
