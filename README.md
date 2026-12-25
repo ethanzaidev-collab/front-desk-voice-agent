@@ -1,19 +1,22 @@
 # Front Desk Voice Agent
 
-An AI front desk for a small service company. It books, moves and cancels visits, quotes listed prices and hands emergencies to a person. Every time and price it says comes from the system, not from the model.
+An AI front desk that talks. It books, moves and cancels visits for a small service company, quotes listed prices and hands emergencies to a person. Every time and price it says comes from the system, not from the model.
 
-> *This is a personal demo project on synthetic data.* The company, its customers, addresses and phone numbers are invented. No real phone call is made or answered.
+> *This is a personal demo project on synthetic data.* The company, its customers, addresses and phone numbers are invented. Every voice is synthetic. No real phone call is made or answered.
 
-**Status: work in progress.** The text channel runs end to end in offline mode. Voice in the browser, the phone-platform adapter, the AI model providers and the measured results are not in this version yet.
+**Status: work in progress.** Voice in the browser, the web chat and the replay of finished calls run end to end with an offline stand-in for the model. The blind evaluation with a language model and the demo video are not done yet.
 
-## What works now
+## What it does
 
-- **A web demo with nine ready-made calls** that play by themselves, or take over and be the caller. Five are everyday calls: a booking, a price question, moving a visit, a call after closing time, a web chat. Four test the desk: a model that invents a price, a stranger asking about someone else's visit, a caller who claims to be the owner, a smell of gas.
+- **Ten ready-made calls in the browser**, spoken by two synthetic voices. Listen, or take over with your microphone or keyboard. Five are everyday calls: a booking, a price question, moving a visit, a call after closing time, a web chat. Five test the desk: a model that invents a price, a caller who interrupts, a stranger asking about someone else's visit, a caller who claims to be the owner, a smell of gas.
+- **You can interrupt it.** It stops, and it knows how far the caller got. A time that was cut off was not offered and cannot be booked. "Uh-huh" does not stop it, and it does not start talking while the caller is still speaking.
 - **The calendar decides, not the model.** The model can only name times the system offered in this conversation, and only after the caller has heard them and answered. Office hours, technicians' hours and skills, time off, travel between areas, holidays and clock changes are checked in code, inside the write transaction.
 - **A double booking cannot be stored.** Every visit holds its quarter-hours in a table whose primary key allows one visit per technician and quarter-hour.
 - **Facts are checked before they are spoken.** The model writes a placeholder such as `{S1}`, and code puts in the time. A sentence with a time, date, price or number of its own, or with a claim that something was done when it was not, is held back. The model gets one more try, then a person takes over.
+- **Addresses are matched by sound and read back.** Speech recognition writes "14 cattle lane"; the desk knows the streets of its area, asks "That's 14 Kettle Lane. Is that right?", and books only after a yes.
 - **Identity is checked in code.** On a call: the caller's number and their full name. In web chat: phone number, name and booking reference. A failed check never says which part was wrong. After three failures the caller goes to a person.
-- **Emergencies skip the model.** Keyword rules look at every caller turn first. Once they match, the caller hears a fixed text, an urgent ticket is written and the call goes to the on-call technician.
+- **Emergencies skip the model.** Keyword rules look at every caller turn first. Once they match, the caller hears a fixed text that cannot be interrupted, an urgent ticket is written and the call goes to the on-call technician.
+- **Every call can be replayed** with sound, transcript, tool calls and timings on one timeline. One command removes everything about a customer, including recordings.
 
 ## Run it
 
@@ -25,13 +28,56 @@ pip install -r requirements.txt
 python -m frontdesk          # http://127.0.0.1:8240
 ```
 
-Without a key the app runs in **offline mode**: a small set of rules stands in for the model. It knows the demo calls and little else. It is not an AI model.
-
-The page is already built into `web/dist`. To change it you need Node 22:
+This gives you the calls in writing. To hear them, add the speech models. They run on the processor, without a graphics card:
 
 ```bash
-cd web && npm ci && npm run build
+pip install -r requirements-voice.txt
+python scripts/download_models.py     # about 1.2 GB from Hugging Face, pinned and checked
+python -m frontdesk
 ```
+
+Without a key the app runs in **offline mode**: a small set of rules stands in for the model. It knows the demo calls and little else. It is not an AI model. With `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in `.env` a real one answers (see `.env.example`).
+
+The page is already built into `web/dist`. To change it you need Node 22: `cd web && npm ci && npm run build`.
+
+## How it works
+
+```
+browser microphone ─ speech on this machine ─┐
+web chat ────────────────────────────────────┼─ conversation engine ─ check ─ speech or text
+Twilio ConversationRelay (text both ways) ───┘        │
+                                       emergencies, identity, limits (code)
+                                                      │
+                                       tools ─ booking engine ─ SQLite
+```
+
+- **Hearing.** Silero VAD finds speech, Smart Turn decides whether the caller has finished or is only pausing, and two recognisers listen: Nemotron Speech Streaming 0.6B writes along while they speak, Moonshine Base hears the finished utterance. Nemotron is better at sentences but often misses a single word, such as "No" or a shout of "Fire!". So Moonshine decides short answers, and emergency words are looked for in both.
+- **Speaking.** Kokoro 82M, sentence by sentence. The speech library leaves out words it has no sounds for, without an error: "$89" and "2 PM" would simply be missing. So numbers, prices, dates and references are written out first, and a sentence with an unknown word is not spoken but rephrased.
+- **Knowing what was heard.** The browser reports how much of each sentence was played, Twilio reports the text up to the interruption. Only facts in that part count as said.
+
+## Measured
+
+@@MEASURED@@
+
+## Phone calls
+
+`frontdesk/telephony.py` connects a Twilio number through ConversationRelay, which does the hearing and speaking and exchanges text with us. It is written from Twilio's public documentation and tested against the documented messages. **It has not been run against the real service**, and no number was ever called. Every webhook and the WebSocket handshake must carry Twilio's signature. To use it, set `TWILIO_AUTH_TOKEN` and `PUBLIC_URL` and point the number's voice webhook at `/twilio/voice`.
+
+## What leaves this machine
+
+- **Offline mode:** nothing.
+- **With a model key:** the conversation in writing, the prompt with the company's services and hours, and the tool results go to that provider. Tool results never contain an address or phone number on file. Sound is never sent.
+- **With Twilio:** the caller's voice and our answers pass through Twilio and the speech providers it uses.
+
+Calls are kept for 90 days (`retention_days` in `config/business.toml`), then deleted at the next start. To remove one customer with all visits, calls, messages and recordings:
+
+```bash
+python -m frontdesk.records forget --phone 2025550142
+```
+
+## Adapting it
+
+Everything about the business is in `config/business.toml`: hours, services, prices, areas, streets, technicians, emergency texts, pronunciations. The calendar is SQLite here; `frontdesk/booking.py` is the one place to replace for a real scheduling system.
 
 ## Tests
 
@@ -40,15 +86,21 @@ pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-The tests use a scripted stand-in for the model, so they need no key. Among other things they compare every start time in a two-week calendar with a second, separately written set of rules, let twenty callers fight for one slot, and put an obedient model behind hostile callers to see that nothing changes and nothing leaks.
+They use a scripted stand-in for the model and need no key and no speech models. Among other things they compare every start time in a two-week calendar with a second, separately written set of rules, let twenty callers fight for one slot, put an obedient model behind hostile callers to see that nothing changes and nothing leaks, and search the raw database file for traces of a deleted customer.
 
 ## Known limits
 
-- There is no sign-in. The office screen shows customer names, so the server listens on this machine only.
+- There is no sign-in. The office screen shows customer names and plays recordings, so the server listens on this machine only.
 - A caller's number can be faked on a real phone line. Number and name together are a modest check, not proof.
+- The speech numbers come from synthetic voices, which are clearer than people. Accents, bad lines and noisy rooms will do worse.
+- Names of new customers are stored as they were heard. Only addresses are read back.
 - The check on spoken facts works on English wording. It is a list of patterns, so a new way of writing a time in words could slip through. Placeholders are the main defence, the patterns are the second.
 - The emergency keywords have only been tried on phrases written by the author.
+- One server process handles speech for a few calls at a time. How many has not been measured.
+- The model providers are tested against recorded answers. They have not been run with a real key yet.
 
-## License
+## Models and licences
 
-MIT
+The speech models are downloaded from their own pages and are not part of this repository: Nemotron Speech Streaming (NVIDIA Open Model License), Moonshine Base (MIT), Kokoro 82M (Apache-2.0), Silero VAD (MIT) and Smart Turn v3.2 (BSD-2-Clause). Kokoro's model card says its training data contains no custom voice clones. It does not name the speakers behind the voices.
+
+This repository: MIT.
