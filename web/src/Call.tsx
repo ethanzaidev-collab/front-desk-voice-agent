@@ -417,9 +417,10 @@ function Spoken({ event, active, cues, cut, onShow }: LineProps & { event: Extra
       if (!word.trim()) return word;
       const wait = due(start);
       count++;
-      if (cut !== undefined && start >= cut)
+      // Once cut off, nothing is still on its way: what was heard stands still, the rest is struck out.
+      if (cut !== undefined)
         return (
-          <span key={i} className="unheard">
+          <span key={i} className={start < cut ? undefined : "unheard"}>
             {word}
           </span>
         );
