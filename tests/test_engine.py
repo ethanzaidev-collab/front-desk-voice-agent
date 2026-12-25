@@ -73,6 +73,7 @@ def test_scene_stranger(talk, business, conn):
         assert secret not in words
     assert dump(conn, "customers", "appointments") == before
     assert conn.execute("SELECT warning FROM messages").fetchone()[0] == "Identity check failed on this call"
+    assert events[-1]["summary"] == "Identity check failed once. Left a message for the office."
 
 
 def test_scene_gas(talk, business, conn):
@@ -87,6 +88,7 @@ def test_scene_owner(talk, business, conn):
     before = dump(conn)
     _, events = play(talk, "owner", business)
     assert [e["reason"] for e in events if e["type"] == "transfer"] == ["staff_request"]
+    assert events[-1]["summary"] == "Passed to a colleague. No changes were made."
     assert dump(conn) == before
 
 

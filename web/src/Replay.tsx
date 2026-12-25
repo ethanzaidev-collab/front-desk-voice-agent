@@ -103,6 +103,7 @@ export function Replay({ call, onLeave, onShow }: { call: CallRecord; onLeave: (
             <div key={i} data-entry={i} data-now={(call.audio && i === current) || undefined} className="replayed">
               <Line
                 event={event}
+                chat={call.channel === "web_chat"}
                 active={i === current}
                 cut={cutAt(call.events, i)}
                 timing={timingOf(call.events, i)}

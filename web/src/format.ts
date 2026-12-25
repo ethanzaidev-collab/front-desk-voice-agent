@@ -26,6 +26,9 @@ export function phone(number: string | null): string {
 export const unbroken = (text: string) =>
   text.replace(/(\d) (AM|PM)\b/g, "$1\u00a0$2").replace(/([a-y]) (\d+(?:st|nd|rd|th))/g, "$1\u00a0$2");
 
+/** Keeps "tune-up" in one piece: a word joiner after the hyphen takes away the place where a line could end. */
+export const whole = (text: string) => text.replaceAll("-", "-\u2060");
+
 export const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** The element on the right-hand side that a fact points at. */
@@ -77,7 +80,7 @@ export function marked(text: string, details: string[]): { text: string; bad: bo
 type ToolEvent = Extract<CallEvent, { type: "tool" }>;
 
 /** One line for the office about what the front desk just did in the system. */
-export function toolLine(event: ToolEvent): string {
+export function toolLine(event: ToolEvent, chat = false): string {
   const status = String(event.result.status ?? "");
   const slots = (event.result.slots as unknown[] | undefined)?.length ?? 0;
   const line: Record<string, Record<string, string>> = {
@@ -108,7 +111,7 @@ export function toolLine(event: ToolEvent): string {
     take_message: { recorded: "Message left for the office" },
     transfer_to_human: { transferring: "Asked for a colleague", office_closed: "Nobody in the office" },
     report_emergency: { handled: "Emergency raised" },
-    end_call: { ended: "Call ended" },
+    end_call: { ended: chat ? "Chat ended" : "Call ended" },
   };
   return line[event.name]?.[status] ?? `${event.name.replaceAll("_", " ")}: ${status.replaceAll("_", " ")}`;
 }
@@ -122,12 +125,14 @@ interface Doing {
 }
 
 /** What it says under the caller's name while the call runs. */
-export function doing({ phase, waiting, speaking, talking, caption }: Doing, last: CallEvent | undefined): string {
+export function doing({ phase, waiting, speaking, talking, caption }: Doing, end: CallEvent | undefined, chat = false): string {
   if (phase === "connecting") return "Connecting";
   if (talking || caption) return "Caller is speaking";
   if (speaking) return "Front desk is speaking";
-  if (phase === "closed") return last?.type === "status" && last.state === "transferred" ? "Handed to a person" : "Call ended";
-  return waiting ? "Front desk is checking" : "Listening";
+  if (phase === "closed" && end?.type === "status" && end.state === "transferred") return "Handed to a person";
+  if (phase === "closed") return chat ? "Chat ended" : "Call ended";
+  if (waiting) return "Front desk is checking";
+  return chat ? "Waiting for the visitor" : "Listening";
 }
 
 export const facts = (segments: Segment[]) => segments.filter((s) => s.target);

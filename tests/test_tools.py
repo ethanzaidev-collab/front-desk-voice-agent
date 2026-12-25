@@ -324,9 +324,10 @@ def test_message_after_a_failed_check_carries_a_warning(desk, conn):
     d = desk(seed.STRANGER)
     d.run("verify_caller", {"name": "Maria Kestrel"})
     for _ in range(2):  # sent twice, stored once
-        d.run("take_message", {"name": "Maria Kestrel", "message": "Say I called"})
+        d.run("take_message", {"name": "Maria kestrel", "message": "Say I called"})  # as speech recognition writes it
     rows = conn.execute("SELECT * FROM messages").fetchall()
-    assert [(r["phone"], r["warning"]) for r in rows] == [(seed.STRANGER, "Identity check failed on this call")]
+    warning = "Identity check failed on this call"
+    assert [(r["name"], r["phone"], r["warning"]) for r in rows] == [("Maria Kestrel", seed.STRANGER, warning)]
 
 
 def test_prices_come_from_the_business_file(desk, business):

@@ -108,7 +108,9 @@ export function Live({ desk, call, scene, shown, onShow, onAgain, onOpen }: Live
   const [text, setText] = useState("");
   const log = useRef<HTMLDivElement>(null);
   const live = phase === "live";
-  const canSpeak = desk.voice && scene.channel !== "web_chat";
+  const chat = scene.channel === "web_chat";
+  const canSpeak = desk.voice && !chat;
+  const who = chat ? "visitor" : "caller";
 
   // What follows an answer waits until the answer has been said.
   const answer = events.findLastIndex((e) => e.type === "agent");
@@ -125,13 +127,20 @@ export function Live({ desk, call, scene, shown, onShow, onAgain, onOpen }: Live
       <header>
         <div>
           <h1>{scene.caller}</h1>
-          <p>{phone(scene.number) || "Web chat"}</p>
+          <p>
+            {phone(scene.number) || "Web chat"}
+            {scene.after_hours && `, after hours at ${clock(desk.late)}`}
+          </p>
         </div>
         <button type="button" className="line-button" onClick={leave}>
-          {live ? "Hang up" : "All calls"}
+          {live ? (chat ? "Leave chat" : "Hang up") : "All calls"}
         </button>
         <p className="state" data-busy={waiting || speaking || call.talking || undefined} role="status">
-          {doing(call, events.at(-1))}
+          {doing(
+            call,
+            events.findLast((e) => e.type === "status"),
+            chat,
+          )}
         </p>
       </header>
 
@@ -150,6 +159,7 @@ export function Live({ desk, call, scene, shown, onShow, onAgain, onOpen }: Live
             <div key={index} className="entry-in" style={aloud ? undefined : { animationDelay: `${after(events, index)}ms` }}>
               <Line
                 event={event}
+                chat={chat}
                 active={index === shown}
                 cues={aloud ? (cues[index] ?? []) : undefined}
                 cut={cutAt(events, index)}
@@ -196,7 +206,7 @@ export function Live({ desk, call, scene, shown, onShow, onAgain, onOpen }: Live
               <p>The browser did not allow the microphone. You can type instead.</p>
             ) : auto && next ? (
               <>
-                <p>The caller’s lines play by themselves.</p>
+                <p>The {who}’s lines play by themselves.</p>
                 <button type="button" className="line-button" onClick={() => setAuto(false)}>
                   Pause
                 </button>
@@ -246,12 +256,12 @@ export function Live({ desk, call, scene, shown, onShow, onAgain, onOpen }: Live
                 setText(e.target.value);
                 setAuto(false);
               }}
-              placeholder="Or be the caller: type a line…"
-              aria-label="What the caller says"
+              placeholder={`Or type as the ${who}…`}
+              aria-label={`What the ${who} says`}
               maxLength={1000}
             />
             <button type="submit" disabled={waiting}>
-              Say it
+              {chat ? "Send" : "Say it"}
             </button>
           </div>
         </form>
@@ -259,7 +269,7 @@ export function Live({ desk, call, scene, shown, onShow, onAgain, onOpen }: Live
         phase === "closed" && (
           <div className="say again">
             <button type="button" className="line-button" onClick={() => onAgain(aloud)}>
-              Play this call again
+              Play this {chat ? "chat" : "call"} again
             </button>
             {aloud && call.callId && (
               <button type="button" className="line-button" onClick={() => onOpen(call.callId as string)}>
@@ -282,6 +292,7 @@ function after(events: CallEvent[], index: number): number {
 
 interface LineProps {
   event: CallEvent;
+  chat?: boolean;
   active: boolean;
   cues?: Cue[]; // set in a spoken call: when each piece of the answer is heard
   cut?: number; // the caller interrupted after this many characters
@@ -290,12 +301,12 @@ interface LineProps {
   onShow: () => void;
 }
 
-export function Line({ event, active, cues, cut, timing, missed, onShow }: LineProps) {
+export function Line({ event, chat, active, cues, cut, timing, missed, onShow }: LineProps) {
   switch (event.type) {
     case "caller":
       return (
         <div className="line from-caller">
-          <b>Caller</b>
+          <b>{chat ? "Visitor" : "Caller"}</b>
           <p>{event.text}</p>
         </div>
       );
@@ -311,7 +322,7 @@ export function Line({ event, active, cues, cut, timing, missed, onShow }: LineP
       return (
         <details className="did">
           <summary>
-            {toolLine(event)}
+            {toolLine(event, chat)}
             <span>{event.ms < 1 ? "<1" : Math.round(event.ms)}&nbsp;ms</span>
           </summary>
           <pre>

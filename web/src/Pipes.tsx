@@ -51,7 +51,9 @@ export function Pipes({ root, signal }: { root: RefObject<HTMLDivElement | null>
       const found = [...host.querySelectorAll<HTMLElement>("[data-fact]")].flatMap((fact) => {
         const name = fact.dataset.fact ?? "";
         const goal = host.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(name)}"]`);
-        const box = [...fact.getClientRects()].at(-1);
+        // The end of its first line: the lines below may not have been said yet.
+        const boxes = [...fact.getClientRects()];
+        const box = boxes.findLast((b) => Math.abs(b.bottom - boxes[0].bottom) < 4);
         if (!goal || !box || box.bottom < log.top + 8 || box.bottom > log.bottom) return [];
         return [{ name, box, to: goal.getBoundingClientRect(), wait: Number(fact.dataset.at ?? 0) }];
       });

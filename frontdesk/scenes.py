@@ -1,4 +1,7 @@
-"""The ready-made calls of the demo: who calls, when, and what they say. A visitor can take over at any point."""
+"""The ready-made calls of the demo: who calls, when, and what they say. A visitor can take over at any point.
+
+The lines were tried out and are mostly heard right. How well lines nobody picked are heard is measured in evals/.
+"""
 
 from __future__ import annotations
 
@@ -47,11 +50,11 @@ class SlipOnce:
 _ALL = [
     Scene(
         "book",
-        "Book a visit for a leaking tap",
+        "Book a visit for a leaking faucet",
         "New caller",
         seed.NEW_CALLER,
         (
-            "Hi, my kitchen tap is leaking and I'm in Millrace.",
+            "My kitchen faucet is leaking, and I'm in Millrace.",
             "The second one, please.",
             "Tom Bramley",
             "14 Kettle Lane",
@@ -76,7 +79,7 @@ _ALL = [
             "Maria Kestrel",
             "Friday morning would be better.",
             "The first one works.",
-            "No, thanks.",
+            "No, that's all.",
         ),
         voice="maria",
     ),
@@ -126,7 +129,11 @@ _ALL = [
         (
             "My water heater is leaking, and I'm in Northgate.",
             "Sorry, do you have anything on Thursday?",
-            "Let me check at home first. Goodbye.",
+            "The second one, please.",
+            "Tom Bramley",
+            "14 Kettle Lane",
+            "Yes, that's right.",
+            "No, that's all, thanks.",
         ),
         hard=True,
         cuts_in=1,
@@ -159,7 +166,7 @@ _ALL = [
         "Mention a smell of gas",
         "New caller",
         seed.NEW_CALLER,
-        ("Hi, I'd like someone to look at my stove. There's a smell of gas in the kitchen.",),
+        ("Can someone look at my stove? There's a smell of gas in the kitchen.",),
         hard=True,
     ),
 ]

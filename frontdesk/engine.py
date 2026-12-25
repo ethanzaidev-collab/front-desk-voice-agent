@@ -357,12 +357,15 @@ class Conversation:
             "message": "Left a message for the office.",
             "transfer": None if s.emergency else "Passed to a colleague.",
         }
+        if s.done.isdisjoint({"book", "move", "cancel", "message"}) and lines["transfer"]:
+            lines["transfer"] += " No changes were made."
         happened = [name for name in lines if name in s.done and lines[name]]
         words = [lines[name] for name in happened] or ["No changes were made."]
         if s.verified:
             words.insert(0, "Caller verified.")
         elif s.failed_verifications:
-            words.insert(0, f"Identity check failed {s.failed_verifications} time(s).")
+            times = {1: "once", 2: "twice"}.get(s.failed_verifications, f"{s.failed_verifications} times")
+            words.insert(0, f"Identity check failed {times}.")
         return (happened[0] if happened else "information"), " ".join(words)
 
     def _emit(self, type_: str, **payload: Any) -> None:

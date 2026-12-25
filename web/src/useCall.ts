@@ -36,7 +36,8 @@ export function useCall(onChange: () => void) {
     open?.close();
     sound.current?.close();
     sound.current = null;
-  }, []);
+    if (open) setTimeout(onChange, 600); // by then the server has filed the call and its recording
+  }, [onChange]);
 
   const append = useCallback((fresh: CallEvent[]) => {
     log.current = [...log.current, ...fresh];

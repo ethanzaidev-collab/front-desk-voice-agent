@@ -578,7 +578,8 @@ class Desk:
         number = self.session.caller_number or identity.normalise_phone(phone)
         if number is None:
             return Outcome({"status": "phone_needed"})
-        same = (self.session.call_id, name.strip(), message.strip())
+        name = _capitals(name.strip())
+        same = (self.session.call_id, name, message.strip())
         left = self.conn.execute("SELECT COUNT(*) FROM messages WHERE call_id = ?", same[:1]).fetchone()[0]
         failed = self.session.failed_verifications and not self.session.verified
         warning = "Identity check failed on this call" if failed else None
@@ -593,8 +594,8 @@ class Desk:
                     (*same, number, warning, to_minutes(self.session.clock.now())),
                 )
         self.session.done.add("message")
-        if ("Message from", name.strip()) not in self.session.details:
-            self.session.details.append(("Message from", name.strip()))
+        if ("Message from", name) not in self.session.details:
+            self.session.details.append(("Message from", name))
         return Outcome({"status": "recorded"})
 
     def leave_words(self, words: str) -> bool:

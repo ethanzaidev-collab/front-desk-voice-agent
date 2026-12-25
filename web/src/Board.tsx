@@ -1,4 +1,4 @@
-import { addDays, capital, clock, dayNumber, longDay, phone, shortDay, weekday } from "./format";
+import { addDays, capital, clock, dayNumber, longDay, phone, shortDay, weekday, whole } from "./format";
 import type { BoardTarget, DayBoard, Desk, Inbox } from "./types";
 
 const KEYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
@@ -68,8 +68,8 @@ export function Board({ desk, board, day, now, callId, offers, onDay }: Props) {
                   <p className="away">{board.open ? tech.away : "Closed"}</p>
                 ) : (
                   <>
-                    {tech.from > FROM && <i className="shut" style={{ left: 0, width: share(tech.from - FROM) }} />}
-                    {tech.to < TO && <i className="shut" style={{ left: at(tech.to), width: share(TO - tech.to) }} />}
+                    {tech.from > FROM && <i className="shut before" style={{ left: 0, width: share(tech.from - FROM) }} />}
+                    {tech.to < TO && <i className="shut after" style={{ left: at(tech.to), width: share(TO - tech.to) }} />}
                     {day === desk.today && now < TO && <i className="now" style={{ left: at(now) }} />}
                   </>
                 )}
@@ -83,7 +83,7 @@ export function Board({ desk, board, day, now, callId, offers, onDay }: Props) {
                     style={{ left: at(visit.start), width: share(visit.minutes) }}
                     title={`${clock(visit.start)}: ${visit.service}, ${visit.customer}, ${visit.area}`}
                   >
-                    <strong>{capital(visit.service)}</strong>
+                    <strong>{whole(capital(visit.service))}</strong>
                     <span>{visit.customer}</span>
                   </div>
                 ))}
