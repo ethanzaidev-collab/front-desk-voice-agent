@@ -26,6 +26,7 @@ _UNIT = {"apartment", "apt", "unit", "flat", "suite"}
 
 # Spellings that sound the same end up the same. Vowels only count as "a vowel here": they are what gets misheard most.
 _FOLD = [
+    (r"ce$", "s"),
     (r"(?<=[a-z])e$", ""),
     (r"e(?=s$)", ""),
     (r"igh|ough|augh", "a"),

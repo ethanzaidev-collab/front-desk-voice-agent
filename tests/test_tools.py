@@ -211,6 +211,15 @@ def test_three_failures_end_in_a_transfer_and_stay_locked(desk):
         ("Mark Kestrel", "Maria Kestrel", False),
         ("Maria Keller", "Maria Kestrel", False),
         ("Ida Vance", "Ada Vance", False),
+        ("fareed selwin", "Farid Selwyn", True),
+        ("Kathrin Mayer", "Catherin Meier", True),
+        ("Phillip Zeller", "Filip Seller", True),
+        ("Erik Vance", "Eric Vance", True),
+        ("Liz Vance", "Lis Vance", True),
+        ("Dawn Garrick", "Dan Garrick", False),
+        ("Don Garrick", "Dan Garrick", False),
+        ("Dina Vance", "Dana Vance", False),
+        ("Lea Vance", "Leo Vance", False),
         ("", "Maria Kestrel", False),
         ("a b c d e f g h Maria Kestrel", "Maria Kestrel", False),
         ("Maria %", "Maria Kestrel", False),
@@ -340,6 +349,21 @@ def test_prices_come_from_the_business_file(desk, business):
 )  # fmt: skip
 def test_areas(desk, said, area):
     assert desk().find_area(said) == area
+
+
+def test_an_area_that_only_sounds_right_is_a_question(desk):
+    """Mill Rise could be Millrace misheard, or another town. It is not booked and not refused, but asked."""
+    d = desk()
+    result = d.run("find_slots", {"service": "leak_repair", "area": "Mill Rise"}).result
+    assert result["status"] == "confirm_area" and result["did_you_mean"] == "Millrace" and "slots" not in result
+
+
+@pytest.mark.parametrize(
+    "said", ["Riverton", "Mill Ridge", "Mill Road", "Hillside", "Northridge", "Oldham", "", "00499"]
+)
+def test_another_place_is_not_taken_for_one_of_ours(desk, said):
+    result = desk().run("find_slots", {"service": "leak_repair", "area": said}).result
+    assert result["status"] == "outside_service_area" or not said
 
 
 # --- arguments ------------------------------------------------------------------------------------------------------

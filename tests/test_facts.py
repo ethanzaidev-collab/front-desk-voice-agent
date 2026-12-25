@@ -193,3 +193,9 @@ def test_a_message_is_only_passed_on_if_it_was_taken(book):
     assert not codes("I'll tell you what I can do.", book) | codes("I'll let you choose.", book)
     for text in ("I'll pass you to a colleague.", "I am going to transfer you now.", "I'm just putting you through."):
         assert codes(text, book) == {"false_completion"} and not codes(text, book, done={"transfer"})
+
+
+def test_a_time_is_not_held_before_it_is_booked(book):
+    for text in ("Good, I'll hold {S1} for you.", "I'm reserving that for you.", "I'll save the slot."):
+        assert codes(text, book) == {"false_completion"}, text
+    assert not codes("Would you like me to hold on?", book) | codes("I'll hold {S1} for you.", book, done={"book"})

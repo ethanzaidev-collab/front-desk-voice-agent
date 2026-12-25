@@ -13,6 +13,17 @@ from difflib import SequenceMatcher
 
 _TITLES = {"mr", "mrs", "ms", "miss", "dr", "sir", "madam"}
 _CLOSE = 0.8  # speech recognition writes Marya for Maria; more different than that is a different name
+# Farid and Fareed, Kathryn and Cathrin: spellings of one sound. Vowels that sound different stay apart, because Dan and
+# Dawn may live in the same house.
+_SPELLINGS = [
+    (r"ph", "f"),
+    (r"c(?=[eiy])|z", "s"),
+    (r"ck|c|q", "k"),
+    (r"ee|ea|ie|y", "i"),
+    (r"ai|ei|ay", "e"),
+    (r"ou|oo", "u"),
+    (r"(.)\1", r"\1"),
+]
 
 
 def tokens(name: str) -> list[str]:
@@ -21,8 +32,16 @@ def tokens(name: str) -> list[str]:
     return [t for t in re.findall(r"[a-z]+", letters.replace("'", "")) if t not in _TITLES]
 
 
+def _plain(name: str) -> str:
+    for pattern, letter in _SPELLINGS:
+        name = re.sub(pattern, letter, name)
+    return name
+
+
 def _alike(a: str, b: str) -> bool:
-    return a == b or (min(len(a), len(b)) >= 4 and SequenceMatcher(None, a, b).ratio() >= _CLOSE)
+    if a == b or _plain(a) == _plain(b):
+        return True
+    return min(len(a), len(b)) >= 4 and SequenceMatcher(None, a, b).ratio() >= _CLOSE
 
 
 def same_name(said: str, on_file: str) -> bool:

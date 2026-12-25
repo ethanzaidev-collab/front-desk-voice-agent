@@ -19,6 +19,7 @@ from .llm import Call, Reply
 ASK = {
     "service": "What do you need help with? For example a leak, a blocked drain, the heating or hot water.",
     "area": "Which area are you in?",
+    "confirm_area": "Did I get the area right?",
     "choice": "Which one suits you?",
     "other_time": "Which day would suit you better?",
     "name": "Can I have your full name, please?",
@@ -57,6 +58,7 @@ class Memo:
     asked: str | None = None
     service: str | None = None
     area: str | None = None
+    maybe_area: str | None = None  # the caller is asked whether they mean this one
     date: str | None = None
     part: str | None = None
     name: str | None = None
@@ -212,6 +214,8 @@ def _report(m: Memo, last: dict[str, Any], status: str, call, ask) -> Reply | No
             offers = [f"{{{first['ref']}}}"]
             offers += [f"at {{{s['ref']}.time}}" if s["day"] == first["day"] else f"{{{s['ref']}}}" for s in others]
             return ask("choice", f"{why}I can send someone {' or '.join(offers)}.")
+        if status == "confirm_area":
+            return ask("confirm_area", f"I understood {result['did_you_mean']}.")
         if status == "outside_service_area":
             return ask("message", "I'm sorry, we don't cover that area. I can take a message for the office.")
         if status == "nothing_free":
@@ -254,6 +258,8 @@ def _learn(m: Memo, item: dict[str, Any]) -> None:
     name, result = item["name"], item["result"]
     if name == "find_slots":
         m.offers, m.date, m.part, m.chosen = result.get("slots", []), None, None, None
+        if result["status"] == "confirm_area":
+            m.area, m.maybe_area = None, result["did_you_mean"]
     elif name == "verify_caller":
         m.verified = result["status"] in ("verified", "already_verified")
         if not m.verified:
@@ -293,6 +299,8 @@ def _listen(m: Memo, said: str, today: date, areas: dict[str, str]) -> None:
     for spelling, area in areas.items():
         if spelling in squeezed:
             m.area = area
+    if m.asked == "confirm_area" and re.search(YES, low) and not re.search(NO, low):
+        m.area = m.maybe_area
     if m.asked == "area" and m.area is None:
         m.area = re.sub(r"^(i'?m |i am |we'?re |in |over in |it'?s )+", "", low).strip(" .!")[:60]
     if m.asked == "phone" and re.search(r"\d", low):

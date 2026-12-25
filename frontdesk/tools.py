@@ -6,6 +6,7 @@ given it. Changing the calendar needs one more thing: the caller must have heard
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -298,6 +299,15 @@ class Desk:
         close = {names[n] for n in get_close_matches(wanted, [n for n in names if n.isalpha()], n=3, cutoff=0.8)}
         return close.pop() if len(close) == 1 else None
 
+    def _area_by_sound(self, said: str) -> str | None:
+        """Mill Rise may be Millrace, misheard, or another town. Only the caller knows, so this is a question."""
+
+        def heard(text: str) -> str:
+            return address.sound(re.findall(r"[a-z]+", text.lower()))
+
+        same = [a.name for a in self.business.areas.values() if heard(a.name) == heard(said)]
+        return same[0] if len(same) == 1 else None
+
     def _find_slots(
         self,
         service: str | None = None,
@@ -316,6 +326,10 @@ class Desk:
             if not service or not area:
                 return Outcome({"status": "error", "problem": "service and area are needed"})
             area_id = self.find_area(area)
+            if area_id is None and (maybe := self._area_by_sound(area)):
+                return Outcome(
+                    {"status": "confirm_area", "did_you_mean": maybe, "next": "ask; if yes, search with that"}
+                )
             if area_id is None:
                 served = [a.name for a in self.business.areas.values()]
                 return Outcome({"status": "outside_service_area", "areas_we_serve": served})

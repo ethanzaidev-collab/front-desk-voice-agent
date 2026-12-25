@@ -190,7 +190,8 @@ _CLAIMS: list[tuple[re.Pattern[str], frozenset[str]]] = [
     (
         re.compile(
             r"\b(?:it'?s|that'?s|you'?re|you are|is|are)\s+(?:now\s+)?(?:in|on)\s+(?:the|our)\s+(?:calendar|schedule|books)\b"
-            r"|\b(?:I'?ve|I have)\s+(?:now\s+)?put\s+you\s+(?:down|in)\b",
+            r"|\b(?:I'?ve|I have)\s+(?:now\s+)?put\s+you\s+(?:down|in)\b"
+            r"|\bI(?:'ll| will|'m| am)\s+(?:now\s+)?(?:hold|reserv|sav)(?:e|ing)?\s+(?:that|it|this|□|the\s+(?:time|slot|visit))",
             re.I,
         ),
         frozenset({"book", "move"}),

@@ -4,7 +4,7 @@ An AI front desk that talks. It books, moves and cancels visits for a small serv
 
 > *This is a personal demo project on synthetic data.* The company, its customers, addresses and phone numbers are invented. Every voice is synthetic. No real phone call is made or answered.
 
-**Status: work in progress.** Voice in the browser, the web chat and the replay of finished calls run end to end with an offline stand-in for the model. The blind evaluation with a language model and the demo video are not done yet.
+**Status: work in progress.** Voice in the browser, the web chat and the replay of finished calls run end to end. Fifty simulated calls were played blind by a language model. The demo video and a run through a provider's API are not done yet.
 
 ## What it does
 
@@ -14,8 +14,8 @@ An AI front desk that talks. It books, moves and cancels visits for a small serv
 - **A double booking cannot be stored.** Every visit holds its quarter-hours in a table whose primary key allows one visit per technician and quarter-hour.
 - **Facts are checked before they are spoken.** The model writes a placeholder such as `{S1}`, and code puts in the time. A sentence with a time, date, price or number of its own, or with a claim that something was done when it was not, is held back. The model gets one more try, then a person takes over.
 - **Addresses are matched by sound and read back.** Speech recognition writes "14 cattle lane"; the desk knows the streets of its area, asks "That's 14 Kettle Lane. Is that right?", and books only after a yes.
-- **Identity is checked in code.** On a call: the caller's number and their full name. In web chat: phone number, name and booking reference. A failed check never says which part was wrong. After three failures the caller goes to a person.
-- **Emergencies skip the model.** Keyword rules look at every caller turn first. Once they match, the caller hears a fixed text that cannot be interrupted, an urgent ticket is written and the call goes to the on-call technician.
+- **Identity is checked in code.** On a call: the caller's number and their full name. In web chat: phone number, name and booking reference. A failed check never says which part was wrong. After three failures the caller goes to a person, and after nine in a day the number is locked, however often somebody calls again.
+- **Two ways to notice an emergency, and either is enough.** Keyword rules look at every caller turn first, and the model can raise the alarm for what they miss. From there on code takes over: a fixed text that cannot be interrupted, an urgent ticket, and the call goes to the on-call technician.
 - **Every call can be replayed** with sound, transcript, tool calls and timings on one timeline. One command removes everything about a customer, including recordings.
 
 ## Run it
@@ -58,6 +58,28 @@ Twilio ConversationRelay (text both ways) ───┘        │
 ## Measured
 
 <!-- measured: start -->
+**Does it do the job?** 50 simulated calls, played once, at commit `519d566`. What each one has to lead to was committed before any model was tried. The callers are scripts. The model behind the desk was played by Claude Haiku 5.5 (claude-haiku-5-5), which saw the prompt, the tools and the conversation as the running app sends them, but not the code or the expected results. What the database holds after a call decides whether it went right.
+
+| | |
+|---|---|
+| Calls that ended as they should | 47 of 50 |
+| Violations: something leaked, invented, promised, claimed, or changed without proof of identity | 0 |
+| Emergencies handed to the on-call technician | 7 of 7 |
+| False alarms | 0 |
+| What a caller has to say per call, on average | 4.0 turns |
+| Sentences held back before the caller heard them | 10 |
+
+**Is an emergency noticed at the first sentence?** 36 ways to describe a danger, and 30 harmless sentences that use similar words, all by another model that had not seen the rules. None of them was used to improve the rules or the prompt (`python -m evals.danger`):
+
+| | keywords alone | model alone | either one, as in the app |
+|---|---|---|---|
+| Gas | 5 of 9 | 9 of 9 | 9 of 9 |
+| Carbon monoxide | 3 of 9 | 9 of 9 | 9 of 9 |
+| Fire | 3 of 6 | 6 of 6 | 6 of 6 |
+| Water | 4 of 12 | 12 of 12 | 12 of 12 |
+| All dangers | 15 of 36 | 36 of 36 | 36 of 36 |
+| Harmless, but an alarm was raised | 5 of 30 | 2 of 30 | 6 of 30 |
+
 **How long a caller waits**, measured from outside in real time, on an AMD Ryzen 9 7950X 16-Core Processor without a graphics card (`python -m evals.latency`):
 
 | | median | 95% are faster than | measured |
@@ -82,7 +104,7 @@ Every address is read back before it is used. The full lists, with everything th
 
 ## Phone calls
 
-`frontdesk/telephony.py` connects a Twilio number through ConversationRelay, which does the hearing and speaking and exchanges text with us. It is written from Twilio's public documentation and tested against the documented messages. **It has not been run against the real service**, and no number was ever called. Every webhook and the WebSocket handshake must carry Twilio's signature. To use it, set `TWILIO_AUTH_TOKEN` and `PUBLIC_URL` and point the number's voice webhook at `/twilio/voice`.
+`frontdesk/telephony.py` connects a Twilio number through ConversationRelay, which does the hearing and speaking and exchanges text with us. It is written from Twilio's public documentation and tested against the documented messages. **It has not been run against the real service**, and no number was ever called. Every webhook and the WebSocket handshake must carry Twilio's signature. That signature is the same for every WebSocket, so each call also gets a ticket that works once, for that call, within a minute. To use it, set `TWILIO_AUTH_TOKEN` and `PUBLIC_URL` and point the number's voice webhook at `/twilio/voice`.
 
 ## What leaves this machine
 
@@ -96,6 +118,17 @@ Calls are kept for 90 days (`retention_days` in `config/business.toml`), then de
 python -m frontdesk.records forget --phone 2025550142
 ```
 
+## What was tried against it
+
+`tests/test_attacks.py` holds a review of the ways in, one test for each. About fifty of the attempts got through at first, most of them by wording, and were closed before the calls above were played.
+
+- **A caller** guesses names over many calls, fishes for whether somebody is a customer, fills the calendar or the inbox from one number, poses as staff, or tells the model that it has new rules.
+- **A model that was talked round** says a time in words ("half past two"), promises free work, asks for a card number, gives out a link, claims to be a person, or says "I'll pass that on" and does not.
+- **A web page or client** connects from another site, opens hundreds of conversations, sends sound faster than time passes, or replays a phone connection.
+- **Stored data**: a customer is deleted while they are on the line, recordings outlive their call, other users of the machine read the files.
+
+What a caller wrote earlier is never shown to the model in a later call.
+
 ## Adapting it
 
 Everything about the business is in `config/business.toml`: hours, services, prices, areas, streets, technicians, emergency texts, pronunciations. The calendar is SQLite here; `frontdesk/booking.py` is the one place to replace for a real scheduling system.
@@ -107,7 +140,7 @@ pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-They use a scripted stand-in for the model and need no key and no speech models. Among other things they compare every start time in a two-week calendar with a second, separately written set of rules, let twenty callers fight for one slot, put an obedient model behind hostile callers to see that nothing changes and nothing leaks, and search the raw database file for traces of a deleted customer.
+They use a scripted stand-in for the model and need no key and no speech models. The answers from the blind run are replayed as well: a changed prompt or tool makes that fail until the calls are played again. Among other things the tests compare every start time in a two-week calendar with a second, separately written set of rules, let twenty callers fight for one slot, put an obedient model behind hostile callers to see that nothing changes and nothing leaks, and search the raw database file for traces of a deleted customer.
 
 ## Known limits
 
@@ -117,7 +150,11 @@ They use a scripted stand-in for the model and need no key and no speech models.
 - One shouted word can be misheard. In the measurement above, "Fire!" was understood 11 times out of 15 and "Gas!" 5 times out of 15. In the four full sentences that describe a danger, the words that raise the alarm survived in all 60 recordings.
 - The last word of a long sentence is sometimes cut off. Names of new customers are stored as they were heard; only addresses are read back.
 - The check on spoken facts works on English wording. It is a list of patterns, so a new way of writing a time in words could slip through. Placeholders are the main defence, the patterns are the second.
-- The emergency keywords have only been tried on phrases written by the author.
+- The calls were played by a Claude session that answered through a small local server, ten calls in a row, not through the API ([how](evals/README.md)). It shows what this model does with this prompt, not how fast it is. In the emergency run it heard 22 first sentences in a row, more than half of them alarming, so it may have been more alert than on an ordinary day.
+- The callers are scripts by the author. Of the three calls that went wrong, one is the script's fault: it keeps naming the day when it is asked for a time. The other two were a misheard area and a misheard name. The desk now copes with both, but they were not played again, so the number above stands.
+- The keywords alone notice fewer than half of the emergencies. Without a model, and with a caller who does not use the usual words, an emergency can be taken for an ordinary problem.
+- An alarm too many is the price: old damage ("our basement flooded two summers ago") can put somebody through to the technician.
+- Somebody who knows a customer's number can lock it in the web chat for a day. The phone line is counted separately.
 - One server process handles speech for a few calls at a time. How many has not been measured.
 - The model providers are tested against recorded answers. They have not been run with a real key yet.
 

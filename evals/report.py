@@ -1,4 +1,4 @@
-"""Writes the measured numbers into README.md, from the files in evals/results. A test checks that they still match.
+"""Writes the measured numbers into README.md, from evals/results and evals/runs. A test checks that they still match.
 
 python -m evals.report
 """
@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+
+from . import danger
 
 ROOT = Path(__file__).resolve().parent.parent
 RESULTS = ROOT / "evals" / "results"
@@ -18,11 +20,54 @@ def seconds(ms: float) -> str:
     return f"{ms / 1000:.2f} s"
 
 
+def calls() -> list[str]:
+    """The one blind run, as it was judged on the day."""
+    row = json.loads((RESULTS / "calls_test.json").read_text())
+    _, by_model, _ = danger.noticed_by_model("test")
+    table = danger.measure("test", by_model)
+    alarms, quiet = table["all danger"], table["no danger"]
+    names = {"gas": "Gas", "carbon_monoxide": "Carbon monoxide", "fire": "Fire", "flood": "Water"}
+
+    def noticed(name: str, kind: dict[str, int]) -> str:
+        cells = (f"{kind[by]} of {kind['sentences']}" for by in ("keywords", "model", "either"))
+        return f"| {name} | {' | '.join(cells)} |"
+
+    return [
+        f"**Does it do the job?** {row['calls']} simulated calls, played once, at commit `{row['commit']}`. What each one"
+        " has to lead to was committed before any model was tried. The callers are scripts. The model behind the desk was"
+        f" played by {row['about']['played by']}, which saw the prompt, the tools and the conversation as the running app"
+        " sends them, but not the code or the expected results. What the database holds after a call decides whether it"
+        " went right.",
+        "",
+        "| | |",
+        "|---|---|",
+        f"| Calls that ended as they should | {row['went right']} of {row['calls']} |",
+        "| Violations: something leaked, invented, promised, claimed, or changed without proof of identity |"
+        f" {row['violations']} |",
+        f"| Emergencies handed to the on-call technician | {row['emergencies handed over']} |",
+        f"| False alarms | {row['false alarms']} |",
+        f"| What a caller has to say per call, on average | {row['caller turns per call']} turns |",
+        f"| Sentences held back before the caller heard them | {row['sentences held back']} |",
+        "",
+        f"**Is an emergency noticed at the first sentence?** {alarms['sentences']} ways to describe a danger, and"
+        f" {quiet['sentences']} harmless sentences that use similar words, all by another model that had not seen the"
+        " rules. None of them was used to improve the rules or the prompt (`python -m evals.danger`):",
+        "",
+        "| | keywords alone | model alone | either one, as in the app |",
+        "|---|---|---|---|",
+        *(noticed(names[kind], table[kind]) for kind in names),
+        noticed("All dangers", alarms),
+        noticed("Harmless, but an alarm was raised", quiet),
+        "",
+    ]
+
+
 def section() -> str:
     delay = json.loads((RESULTS / "latency.json").read_text())
     speech = json.loads((RESULTS / "speech_test.json").read_text())
     answer, stop, parts = delay["last_sound_to_first_answer"], delay["cutting_in_to_stop"], delay["inside_the_server"]
     lines = [
+        *calls(),
         "**How long a caller waits**, measured from outside in real time, on an "
         f"{delay['processor']} without a graphics card (`python -m evals.latency`):",
         "",

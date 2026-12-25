@@ -14,6 +14,7 @@ import dataclasses
 import hashlib
 import json
 import shutil
+import subprocess
 import sys
 import tempfile
 from collections import Counter
@@ -196,6 +197,7 @@ def main() -> None:
     parser.add_argument("--split", choices=list(SPLITS), default="dev")
     parser.add_argument("--run", type=Path)
     parser.add_argument("--show", choices=["none", "wrong", "all"], default="wrong")
+    parser.add_argument("--save", type=Path, help="keep the verdicts, together with the commit that reached them")
     args = parser.parse_args()
     if args.run:
         saved, results = replay(args.run)
@@ -206,6 +208,13 @@ def main() -> None:
         if args.show == "all" or (args.show == "wrong" and not result.passed):
             print(transcript(result))
     print(json.dumps(summary(results), indent=1))
+    if args.save:
+        if args.save.exists() or any(r.stale for r in results):
+            parser.error("only a first, complete verdict is kept")
+        commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=True)
+        verdicts = {r.scenario.id: {"right": r.passed, "problems": r.failures + r.violations} for r in results}
+        kept = {"about": saved["about"], "commit": commit.stdout.strip(), **summary(results), "verdicts": verdicts}
+        args.save.write_text(json.dumps(kept, indent=1) + "\n")
     if stale := [r.scenario.id for r in results if r.stale]:
         sys.exit(f"the model would be asked something else today: {', '.join(stale)}")
 

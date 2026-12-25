@@ -386,6 +386,19 @@ def test_one_caller_too_many_reaches_the_office(db_path, business, line):
             assert time.monotonic() < until
 
 
+def test_a_line_does_not_stay_open_for_ever(db_path, business, line, monkeypatch):
+    """Neither one that never says which call it is, nor one that is still open when every call has to be over."""
+    monkeypatch.setattr("frontdesk.server.TICKET_SECONDS", 0.2)
+    short = dataclasses.replace(business, limits=dataclasses.replace(business.limits, max_minutes=-1))
+    with TestClient(create_app(db_path, short, OfflineModel(), line=line)) as client:
+        with client.websocket_connect("/twilio/relay", headers=RELAY) as ws:
+            assert ws.receive_json() == {"type": "end"}
+        setup = ring(client)
+        with client.websocket_connect("/twilio/relay", headers=RELAY) as ws:
+            ws.send_json(setup)
+            assert ws.receive_json()["type"] == "text" and ws.receive_json() == {"type": "end"}
+
+
 def test_over_a_real_socket(client, conn):
     with client.websocket_connect("/twilio/relay", headers=RELAY) as ws:
         ws.send_text("not json")

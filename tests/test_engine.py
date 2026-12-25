@@ -311,3 +311,14 @@ def test_hanging_up_closes_the_record(talk, conn):
     c.turn("How much is the call-out fee?")
     assert c.hang_up()[-1]["outcome"] == "information"
     assert c.hang_up() == []
+
+
+def test_the_stand_in_asks_about_an_area_that_only_sounds_right(talk):
+    c = talk()
+    c.turn("My tap is leaking")
+    assert "I understood Millrace." in spoken(c.turn("mill rise"))
+    assert "Tuesday" in spoken(c.turn("yes"))
+    c = talk()
+    c.turn("My tap is leaking")
+    c.turn("mill rise")
+    assert "Which area" in spoken(c.turn("no")) and c.session.state == "active"
