@@ -352,7 +352,11 @@ def fail_checks(conn, business, *lines):
 
 
 def test_a_chat_cannot_lock_out_the_customer_on_the_phone(talk, conn, business):
-    fail_checks(conn, business, f"chat:{seed.MARIA['phone']}")
+    guess = use("verify_caller", name="Maria Kestrel", phone=seed.MARIA["phone"], booking_reference="CWAAAAA")
+    for _ in range(business.limits.max_failed_checks_per_day + 1):
+        chat = talk(Script(guess, "Sorry."), number=None, channel="web_chat")
+        result = next(e for e in chat.turn("hello") if e["type"] == "tool")["result"]
+    assert result == {"status": "locked"}
     c = talk(Script(use("verify_caller", name="Maria Kestrel"), "Hello."), number=seed.MARIA["phone"])
     c.turn("It's Maria Kestrel")
     assert c.session.verified
