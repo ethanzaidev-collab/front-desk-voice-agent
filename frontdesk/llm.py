@@ -22,6 +22,7 @@ class Call:
 class Reply:
     text: str = ""
     calls: list[Call] = field(default_factory=list)
+    raw: Any = None  # the provider's own form of a tool request; sent back to it unchanged on the next step
 
 
 class LLM(Protocol):
@@ -30,11 +31,26 @@ class LLM(Protocol):
     def reply(self, system: str, history: list[dict[str, Any]], tools: list) -> Reply: ...
 
 
+PROVIDERS = {"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY"}
+
+
 def get_llm() -> LLM:
-    """The provider named in LLM_PROVIDER. Without one: offline."""
+    """The provider in LLM_PROVIDER, or the first one there is a key for. Without a key: the offline stand-in."""
     from .offline import OfflineModel
 
-    provider = os.environ.get("LLM_PROVIDER", "").strip().lower() or "offline"
+    found = next((name for name, key in PROVIDERS.items() if os.environ.get(key)), "offline")
+    provider = os.environ.get("LLM_PROVIDER", "").strip().lower() or found
     if provider == "offline":
         return OfflineModel()
-    raise RuntimeError(f"LLM_PROVIDER={provider} is not available yet. Leave it empty for the offline demo.")
+    if provider not in PROVIDERS:
+        raise RuntimeError(f"LLM_PROVIDER={provider} is unknown. Use anthropic, openai or offline.")
+    if not os.environ.get(PROVIDERS[provider]):
+        raise RuntimeError(f"LLM_PROVIDER={provider} needs {PROVIDERS[provider]} in .env.")
+    try:
+        from .providers import ClaudeModel, OpenAIModel
+
+        chosen = {"anthropic": ClaudeModel, "openai": OpenAIModel}[provider]
+        settings = {"model": os.environ.get("LLM_MODEL"), "effort": os.environ.get("LLM_EFFORT")}
+        return chosen(**{name: value for name, value in settings.items() if value})
+    except ImportError as error:
+        raise RuntimeError(f"Run `pip install {provider}` to use LLM_PROVIDER={provider}.") from error

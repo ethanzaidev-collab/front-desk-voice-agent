@@ -13,7 +13,7 @@ __pycache__/
 
 # Downloaded models and local data
 models/
-data/*.db*
+data/
 .pytest_cache/
 .ruff_cache/
 .hypothesis/

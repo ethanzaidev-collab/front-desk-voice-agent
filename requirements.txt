@@ -2,3 +2,5 @@ fastapi>=0.115
 uvicorn>=0.32
 websockets>=13
 tzdata>=2025.1
+anthropic>=2.25
+openai>=3.76

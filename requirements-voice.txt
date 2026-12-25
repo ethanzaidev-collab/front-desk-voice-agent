@@ -1,0 +1,4 @@
+# Speech on this machine: about 1.2 GB of models come on top (scripts/download_models.py).
+sherpa-onnx>=2.0
+onnxruntime>=1.22
+numpy>=2
