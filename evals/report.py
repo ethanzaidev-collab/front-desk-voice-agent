@@ -84,7 +84,7 @@ def section() -> str:
         " so do the network and the sound card.",
         "",
         "**How well it hears**, on lines that were written after the settings were fixed, each spoken by five synthetic"
-        " voices (`python -m evals.speech`):",
+        " voices that are not used anywhere else (`python -m evals.speech`):",
         "",
         "| | clean | over background talk | phone quality |",
         "|---|---|---|---|",
@@ -101,6 +101,9 @@ def section() -> str:
         f"| Addresses, right as heard | {share('addresses heard word for word', 'addresses')} |",
         f"| Addresses, right after matching the streets | {share('addresses right after the street list', 'addresses')} |",
         f"| Addresses matched to a wrong street | {share('addresses on a wrong street', 'addresses')} |",
+        f"| A danger in a sentence, alarm raised | {share('sentence dangers noticed', 'sentence dangers')} |",
+        f'| A single word shouted ("Fire!", "Gas!", "Smoke!"), alarm raised |'
+        f" {share('short dangers noticed', 'short dangers')} |",
         "",
         "Every address is read back before it is used. The full lists, with everything that was misheard, are in"
         " `evals/results`.",

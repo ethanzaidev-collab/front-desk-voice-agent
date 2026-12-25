@@ -4,16 +4,16 @@
  "model": "offline stand-in (no language model)",
  "last_sound_to_first_answer": {
   "count": 87,
-  "p50_ms": 711,
-  "p95_ms": 1164,
-  "max_ms": 1230
+  "p50_ms": 704,
+  "p95_ms": 1216,
+  "max_ms": 1399
  },
  "inside_the_server": {
   "total": {
    "count": 87,
-   "p50_ms": 677,
-   "p95_ms": 1156,
-   "max_ms": 1176
+   "p50_ms": 667,
+   "p95_ms": 1168,
+   "max_ms": 1363
   },
   "waiting": {
    "count": 87,
@@ -23,28 +23,28 @@
   },
   "hearing": {
    "count": 87,
-   "p50_ms": 113,
-   "p95_ms": 133,
-   "max_ms": 184
+   "p50_ms": 115,
+   "p95_ms": 202,
+   "max_ms": 221
   },
   "thinking": {
    "count": 87,
-   "p50_ms": 1,
-   "p95_ms": 4,
+   "p50_ms": 2,
+   "p95_ms": 5,
    "max_ms": 7
   },
   "speaking": {
    "count": 87,
-   "p50_ms": 340,
-   "p95_ms": 797,
-   "max_ms": 835
+   "p50_ms": 320,
+   "p95_ms": 814,
+   "max_ms": 989
   }
  },
  "cutting_in_to_stop": {
   "count": 30,
-  "p50_ms": 607,
-  "p95_ms": 828,
-  "max_ms": 848
+  "p50_ms": 606,
+  "p95_ms": 820,
+  "max_ms": 853
  },
  "turns_without_an_answer": []
 }

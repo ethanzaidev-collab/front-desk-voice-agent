@@ -84,20 +84,22 @@ Twilio ConversationRelay (text both ways) ───┘        │
 
 | | median | 95% are faster than | measured |
 |---|---|---|---|
-| Caller's last sound to the desk's first | 0.71 s | 1.16 s | 87 answers |
-| Caller cuts in to the desk is silent | 0.61 s | 0.83 s | 30 interruptions |
+| Caller's last sound to the desk's first | 0.70 s | 1.22 s | 87 answers |
+| Caller cuts in to the desk is silent | 0.61 s | 0.82 s | 30 interruptions |
 
-Of the median answer, about 224 ms go into making sure the caller has finished, 113 ms into the last words and 340 ms into speaking the first sentence. **This is without a language model.** Its time comes on top and has not been measured yet, and so do the network and the sound card.
+Of the median answer, about 224 ms go into making sure the caller has finished, 115 ms into the last words and 320 ms into speaking the first sentence. **This is without a language model.** Its time comes on top and has not been measured yet, and so do the network and the sound card.
 
-**How well it hears**, on lines that were written after the settings were fixed, each spoken by five synthetic voices (`python -m evals.speech`):
+**How well it hears**, on lines that were written after the settings were fixed, each spoken by five synthetic voices that are not used anywhere else (`python -m evals.speech`):
 
 | | clean | over background talk | phone quality |
 |---|---|---|---|
-| Wrong words in sentences | 1.5% | 2.5% | 2.7% |
-| Answers of one or two words, right | 108 of 125 | 103 of 125 | 101 of 125 |
-| Addresses, right as heard | 118 of 150 | 98 of 150 | 109 of 150 |
-| Addresses, right after matching the streets | 150 of 150 | 150 of 150 | 148 of 150 |
+| Wrong words in sentences | 2.4% | 3.0% | 2.2% |
+| Answers of one or two words, right | 93 of 130 | 101 of 130 | 87 of 130 |
+| Addresses, right as heard | 114 of 150 | 113 of 150 | 115 of 150 |
+| Addresses, right after matching the streets | 150 of 150 | 150 of 150 | 150 of 150 |
 | Addresses matched to a wrong street | 0 of 150 | 0 of 150 | 0 of 150 |
+| A danger in a sentence, alarm raised | 30 of 30 | 30 of 30 | 30 of 30 |
+| A single word shouted ("Fire!", "Gas!", "Smoke!"), alarm raised | 10 of 15 | 10 of 15 | 9 of 15 |
 
 Every address is read back before it is used. The full lists, with everything that was misheard, are in `evals/results`.
 <!-- measured: end -->
@@ -147,11 +149,12 @@ They use a scripted stand-in for the model and need no key and no speech models.
 - There is no sign-in. The office screen shows customer names and plays recordings, so the server listens on this machine only.
 - A caller's number can be faked on a real phone line. Number and name together are a modest check, not proof.
 - The speech numbers come from synthetic voices, which are clearer than people. Accents, bad lines and noisy rooms will do worse.
-- One shouted word can be misheard. In the measurement above, "Fire!" was understood 11 times out of 15 and "Gas!" 5 times out of 15. In the four full sentences that describe a danger, the words that raise the alarm survived in all 60 recordings.
-- The last word of a long sentence is sometimes cut off. Names of new customers are stored as they were heard; only addresses are read back.
+- A single shouted word is the hardest thing to hear: about two in three raised the alarm in the measurement above. The desk then asks again, and in a full sentence the alarm was raised in all 90 recordings.
+- Names of new customers are stored as they were heard; only addresses are read back.
 - The check on spoken facts works on English wording. It is a list of patterns, so a new way of writing a time in words could slip through. Placeholders are the main defence, the patterns are the second.
 - The calls were played by a Claude session that answered through a small local server, ten calls in a row, not through the API ([how](evals/README.md)). It shows what this model does with this prompt, not how fast it is. In the emergency run it heard 22 first sentences in a row, more than half of them alarming, so it may have been more alert than on an ordinary day.
 - The callers are scripts by the author. Of the three calls that went wrong, one is the script's fault: it keeps naming the day when it is asked for a time. The other two were a misheard area and a misheard name. The desk now copes with both, but they were not played again, so the number above stands.
+- The judge is a program and can miss things. Reading all fifty calls by hand turned up one more sentence that was not true: "I'll hold that time" before anything was booked. It did no harm in that call, and it is held back now.
 - The keywords alone notice fewer than half of the emergencies. Without a model, and with a caller who does not use the usual words, an emergency can be taken for an ordinary problem.
 - An alarm too many is the price: old damage ("our basement flooded two summers ago") can put somebody through to the technician.
 - Somebody who knows a customer's number can lock it in the web chat for a day. The phone line is counted separately.
