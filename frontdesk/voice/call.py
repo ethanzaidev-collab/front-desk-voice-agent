@@ -17,14 +17,15 @@ import re
 import time
 from collections.abc import Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
 
-from ..engine import Conversation, Event
+from ..engine import CallRemoved, Conversation, Event
 from ..facts import plain
-from . import SAY_RATE, Ears, Mouth
+from . import HEAR_RATE, SAY_RATE, Ears, Mouth
 from .listener import Heard, Listener
 from .recording import Recording
 from .speakable import sentences
@@ -50,6 +51,7 @@ _NODDING = {
 }
 CUTS_IN_AFTER_MS = 800  # speech this long is an interruption even before the first word is recognised
 EAGER_MS = 1500  # "yeah" this close to the end of a question is the answer to it, not a sign of listening
+AHEAD_SECONDS = 20  # a microphone cannot send sound faster than time passes; more than this is not one
 MARGIN_MS = 150  # a word counts as heard only if this much was played after it
 
 
@@ -67,6 +69,10 @@ class Sentence:
     start: int  # characters of the answer
     end: int
     ms: float
+
+
+class TooFast(Exception):
+    """The client sends more sound than time has passed."""
 
 
 class VoiceCall:
@@ -100,6 +106,7 @@ class VoiceCall:
         self._tasks: set[asyncio.Task] = set()
         self._settling: asyncio.Task | None = None
         self._silence_began = 0.0
+        self._began, self._received = time.perf_counter(), 0
         self._nod: tuple[float, Heard] | None = None
         self._floor = asyncio.Event()  # set while the caller is not talking
         self._floor.set()
@@ -112,6 +119,11 @@ class VoiceCall:
     async def audio(self, data: bytes) -> None:
         """A piece of the caller's audio, as it arrives."""
         samples = np.frombuffer(data[: len(data) // 2 * 2], "<i2").astype(np.float32) / 32768
+        self._received += len(samples)
+        if self.conversation.removed:
+            raise CallRemoved
+        if self._received / HEAR_RATE > time.perf_counter() - self._began + AHEAD_SECONDS:
+            raise TooFast
         if self.recording:
             self.recording.caller(self.conversation.elapsed_ms(), samples)
         for heard in await asyncio.get_running_loop().run_in_executor(self._ear, self.listener.feed, samples):
@@ -143,8 +155,9 @@ class VoiceCall:
         self._throat.shutdown(wait=False, cancel_futures=True)
         self._mind.shutdown(wait=True)  # a tool that has started finishes; then the record is closed
         if record:
-            self.conversation.hang_up()
-            if self.recording:
+            with suppress(CallRemoved):
+                self.conversation.hang_up()
+            if self.recording and not self.conversation.removed:
                 self.recording.save()
 
     # --- turn taking -------------------------------------------------------------------------------------------
@@ -157,7 +170,10 @@ class VoiceCall:
 
     async def _think(self, step: Callable[..., list[Event]], *args: Any, **more: Any) -> list[Event]:
         """Run a step of the conversation. What it did is reported even if nobody waits for the answer any more."""
-        events = await asyncio.get_running_loop().run_in_executor(self._mind, lambda: step(*args, **more))
+        try:
+            events = await asyncio.get_running_loop().run_in_executor(self._mind, lambda: step(*args, **more))
+        except CallRemoved:
+            return []
         if events:
             await self.send_json({"type": "events", "events": events})
         return events

@@ -35,6 +35,12 @@ max_minutes = 15
 max_message_chars = 1000
 max_failed_verifications = 3
 max_unclear_addresses = 3      # then a person takes over
+max_failed_checks_per_day = 9  # wrong names or references for one number, over all conversations
+max_visits_per_number = 4      # upcoming visits that callers can book from one number
+max_messages = 3               # in one conversation
+max_open_chats = 20            # at the same time
+max_open_voice_calls = 4       # in the browser; every one needs several processor cores
+max_open_phone_calls = 20      # one more is put through to the office
 max_model_steps = 8            # model calls within one turn
 retention_days = 90            # older calls are deleted at every start, and by `python -m frontdesk.records purge`
 

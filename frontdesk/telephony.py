@@ -7,6 +7,10 @@
 Written from Twilio's public documentation and tested against its documented messages. It has not been run against the
 real service: a trial account cannot use ConversationRelay. The routes exist only when TWILIO_AUTH_TOKEN and
 PUBLIC_URL are set, and every request must carry Twilio's signature.
+
+The signature of the WebSocket covers only its address, so it is the same for every call: whoever sees it once could use
+it again and claim any caller number. Each call therefore gets a ticket in the signed answer to its webhook. It works
+once, for that call, and the caller's number is the one from the webhook.
 """
 
 from __future__ import annotations
@@ -18,6 +22,7 @@ import hmac
 import json
 import logging
 import re
+import secrets
 import time
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -30,6 +35,7 @@ from .facts import plain
 from .identity import normalise_phone
 
 log = logging.getLogger(__name__)
+TICKET_SECONDS = 60  # from the webhook to the start of the conversation
 SPEAKING_MS = 65  # per character, a slow estimate. Twilio does not document that "end" waits for the speech to finish
 FASTEST_MS = 40  # per character: an answer cannot have been heard to the end sooner than this
 UNAVAILABLE = (
@@ -53,6 +59,7 @@ class Line:
         self.business, self.token = business, token
         self.http = public_url.rstrip("/")
         self.ws = "wss://" + self.http.removeprefix("https://")
+        self.tickets: dict[str, tuple[str, str | None, float]] = {}  # ticket: call, caller number, valid until
 
     def signed(self, given: str | None, url: str, form: dict[str, str] | None = None) -> bool:
         return hmac.compare_digest(signature(self.token, url, form).encode(), (given or "").encode())
@@ -65,8 +72,12 @@ class Line:
             return None
         return fields if self.signed(given, self.http + path, fields) else None
 
-    def answer(self) -> str:
+    def answer(self, form: dict[str, str]) -> str:
         """Connects the call. There is no welcomeGreeting: the greeting is the first thing the conversation says."""
+        now = time.monotonic()
+        self.tickets = {ticket: kept for ticket, kept in self.tickets.items() if kept[2] > now}
+        ticket = secrets.token_urlsafe(24)
+        self.tickets[ticket] = (form.get("CallSid", ""), normalise_phone(form.get("From")), now + TICKET_SECONDS)
         names = [a.name for a in self.business.areas.values()] + list(self.business.streets)
         relay = {
             "url": f"{self.ws}/twilio/relay",
@@ -78,7 +89,19 @@ class Line:
         }
         attributes = " ".join(f"{name}={quoteattr(value)}" for name, value in relay.items())
         action = quoteattr(f"{self.http}/twilio/after")
-        return _twiml(f"<Connect action={action}><ConversationRelay {attributes} /></Connect>")
+        parameter = f'<Parameter name="ticket" value={quoteattr(ticket)} />'
+        return _twiml(
+            f"<Connect action={action}><ConversationRelay {attributes}>{parameter}</ConversationRelay></Connect>"
+        )
+
+    def admit(self, setup: dict[str, Any]) -> str | None:
+        """The caller's number, if the first message of a WebSocket belongs to a call we have just connected."""
+        given = setup.get("customParameters")
+        ticket = given.get("ticket") if isinstance(given, dict) else None
+        call, number, until = self.tickets.pop(ticket, ("", None, 0.0)) if isinstance(ticket, str) else ("", None, 0.0)
+        if not call or call != setup.get("callSid") or time.monotonic() > until:
+            raise PermissionError("no such call")
+        return number
 
     def after(self, form: dict[str, str], is_open: bool) -> str:
         """What happens to the call once the conversation is over."""
@@ -120,11 +143,11 @@ def heard_upto(text: str, utterance: str) -> int:
 
 
 class RelayCall:
-    """One phone conversation. `open_call(number)` gives the conversation once Twilio has told us who is calling."""
+    """One phone conversation. `open_call(setup)` gives the conversation, or refuses, once Twilio says which call it is."""
 
     def __init__(
         self,
-        open_call: Callable[[str | None], Conversation],
+        open_call: Callable[[dict[str, Any]], Conversation],
         send: Callable[[dict[str, Any]], Awaitable[None]],
         clock: Callable[[], float] = time.monotonic,
         pause: Callable[[float], Awaitable[None]] = asyncio.sleep,
@@ -138,8 +161,7 @@ class RelayCall:
         """Handle one message from Twilio, and when it arrived. False when the conversation is over."""
         kind = message.get("type")
         if kind == "setup" and self.conversation is None:
-            number = message.get("from")
-            self.conversation = self.open_call(normalise_phone(number) if isinstance(number, str) else None)
+            self.conversation = self.open_call(message)
             self.conversation.session.confirms_playback = True
             return await self._run(self.conversation.start)
         if self.conversation is None:

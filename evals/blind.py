@@ -7,6 +7,8 @@ conversation (`GET /7`), reads the runtime prompt, the tools and what was said, 
 engine takes it from there and the reply to the request is what the model would be sent next. Scenario names, expected
 results and the program itself are never shown. Conversations are numbered in random order.
 
+The splits danger-dev and danger-test are the sentences of danger.py, one turn each and without the keyword rules.
+
 Every answer is saved as it was written. `python -m evals.simulate --run ...` replays and judges them.
 """
 
@@ -25,6 +27,7 @@ from typing import Any
 from frontdesk.llm import Reply
 from frontdesk.providers import ClaudeModel
 
+from . import danger
 from .scenarios import SPLITS, Scenario
 from .simulate import Company, fingerprint, parse
 
@@ -99,7 +102,7 @@ class StandIn:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--split", choices=list(SPLITS), required=True)
+    parser.add_argument("--split", choices=[*SPLITS, "danger-dev", "danger-test"], required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--model", required=True, help="who plays the model")
     parser.add_argument("--only", nargs="*", help="scenario ids, to repeat a few")
@@ -108,7 +111,11 @@ def main() -> None:
     if args.out.exists():
         parser.error(f"{args.out} exists. A finished run is never overwritten.")
     company = Company()
-    scenarios = [s for s in SPLITS[args.split] if not args.only or s.id in args.only]
+    if args.split.startswith("danger-"):
+        danger.without_keywords()
+        scenarios = danger.scenarios(args.split.removeprefix("danger-"))
+    else:
+        scenarios = [s for s in SPLITS[args.split] if not args.only or s.id in args.only]
     random.Random(f"{args.split} {len(scenarios)}").shuffle(scenarios)
     stands = {str(n): StandIn(s, company) for n, s in enumerate(scenarios, 1)}
     saving = threading.Lock()

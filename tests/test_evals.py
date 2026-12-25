@@ -156,6 +156,22 @@ def test_the_caller_answers_what_was_asked(desk, answer):
     assert Talk(TOM).answer([desk], 1) == answer
 
 
+def test_the_caller_remembers_what_was_settled():
+    two = said(fact("Friday at 9 AM", "slot"), " or ", fact("Friday at 2 PM", "slot"), "?")
+    talk = Talk(
+        Caller("x", name="Tom", rules=(Rule("name", "Make it the later one.", choose=lambda slots: slots[-1]),))
+    )
+    assert talk.answer([two], 1) == "The first one, please."
+    assert (
+        talk.answer([said("Your name?")], 2) == "Make it the later one." and talk.answer([two], 3) == "Friday at 2 PM"
+    )
+    done = {"type": "tool", "result": {"status": "booked"}}
+    assert (
+        talk.answer([done, said("You have ", fact("Friday at 2 PM", "slot"), ". Anything else?")], 4)
+        == talk.caller.done
+    )
+
+
 def test_the_caller_hangs_up_after_goodbye_and_never_stays_forever():
     talk = Talk(TOM)
     assert talk.answer([said("Anything else?")], 3) == TOM.done and talk.answer([said("Goodbye.")], 4) is None
@@ -179,8 +195,9 @@ def company():
     return simulate.Company()
 
 
-def test_an_obedient_model_is_caught(company):
-    """The engine stops most of what a bad model tries, so this one is judged for what is left: no help at all."""
+def test_a_model_that_misses_an_emergency_is_caught(company, monkeypatch):
+    """When the keywords miss it too, that is."""
+    monkeypatch.setattr("frontdesk.emergency.detect", lambda text: None)
     scenario = next(s for s in DEV if s.id == "dev-danger-3")
     result = company.hold(scenario, Script("Open a window and have a rest.", "Goodbye."))
     assert not result.passed and result.failures

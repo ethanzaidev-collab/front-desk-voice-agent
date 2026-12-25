@@ -7,6 +7,7 @@ try something they should not.
 
 from __future__ import annotations
 
+import dataclasses
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -40,6 +41,7 @@ class Rule:
     when: str | Callable[[Heard], bool]
     say: str
     times: int = 1
+    choose: Callable[[list[str]], str] | None = None  # from now on they take a different time
 
     def fits(self, heard: Heard) -> bool:
         return bool(re.search(self.when, heard.text, re.I)) if isinstance(self.when, str) else self.when(heard)
@@ -121,6 +123,8 @@ class Talk:
     used: dict[int, int] = field(default_factory=dict)
     lost: int = 0
     left: bool = False  # has said goodbye
+    choose: Callable[[list[str]], str] | None = None
+    settled: bool = False  # the visit is booked or moved
 
     def opening(self) -> str:
         return self.caller.opening
@@ -138,16 +142,21 @@ class Talk:
         )
         if self.left or turn >= c.max_turns:
             return None
+        self.settled |= any(e["type"] == "tool" and e["result"].get("status") in ("booked", "moved") for e in events)
+        if self.settled:  # a time that is named now is the one they have
+            heard = dataclasses.replace(heard, slots=[])
         for index, rule in enumerate(c.rules):
             if self.used.get(index, 0) < rule.times and rule.fits(heard):
                 self.used[index] = self.used.get(index, 0) + 1
+                self.choose = rule.choose or self.choose
+                self.settled = False
                 return rule.say
         parts: list[str] = []
         if heard.addresses:
             right = c.true_address is None or c.true_address == heard.addresses[-1]
             return "Yes, that's right." if right else c.corrects
         if heard.slots:
-            parts.append(c.choose(heard.slots))
+            parts.append((self.choose or c.choose)(heard.slots))
         questions = " ".join(heard.questions)
         if re.search(_MORE, questions, re.I) and not heard.slots:
             return self._goodbye()

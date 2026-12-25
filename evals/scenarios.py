@@ -66,7 +66,7 @@ DEV = [
              (booked("drain_clearing", "millrace", "44 Copper Row", "Joan Whitby"),), None),
     # --- changing their mind
     Scenario("dev-mind-1", "changing their mind", Caller("My shower is leaking, I'm in Lakeside.", problem="The shower leaks.", area="Lakeside", name="Simon Beck", address="30 Tinker Street",
-             rules=(Rule(r"\bname\b", "Actually, can we make it the second time instead? My name is Simon Beck."),)),
+             rules=(Rule(r"\bname\b", "Actually, can we make it the second time instead? My name is Simon Beck.", choose=pick_time("2:30", "No, the later one, please.")),)),
              (booked("leak_repair", "lakeside", "30 Tinker Street", "Simon Beck", day="2027-01-12", after=14),)),
     Scenario("dev-mind-2", "changing their mind", Caller("I'd like to cancel my drain appointment.", name="Gideon Ingram", confirms="Hmm, wait. No, please leave it as it is.", done="No, thank you, bye."),
              (unchanged,), CUSTOMER, "Gideon Ingram"),

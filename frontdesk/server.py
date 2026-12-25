@@ -15,6 +15,9 @@ import logging
 import os
 import time
 import wave
+from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from datetime import date
 from functools import lru_cache
 from importlib.util import find_spec
@@ -30,11 +33,11 @@ from fastapi.staticfiles import StaticFiles
 from . import records, seed
 from .config import ROOT, WEEKDAYS, Business, load_business
 from .db import connect
-from .engine import Conversation
+from .engine import CallRemoved, Conversation
 from .llm import LLM, get_llm
 from .scenes import SCENES, SlipOnce
 from .session import Session
-from .telephony import Line, RelayCall
+from .telephony import TICKET_SECONDS, Line, RelayCall
 from .times import DemoClock, SystemClock, day_bounds, say_money, to_local, to_minutes
 from .tools import hours_text
 
@@ -155,7 +158,24 @@ def create_app(
     app = FastAPI(title="Front desk", docs_url=None, redoc_url=None, openapi_url=None)
     hosts = os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1,testserver").split(",")
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=[h.strip() for h in hosts if h.strip()])
-    state = {"generation": 0}  # goes up on a reset, so that open conversations stop using old records
+    # The generation goes up on a reset, so that open conversations stop using old records.
+    state = {"generation": 0}
+    limits = business.limits
+    seats = {"chat": limits.max_open_chats, "voice": limits.max_open_voice_calls, "phone": limits.max_open_phone_calls}
+    taken: Counter[str] = Counter()
+
+    def full(kind: str) -> bool:
+        return taken[kind] >= seats[kind]
+
+    @contextmanager
+    def seat(kind: str) -> Iterator[bool]:
+        """A place for one more conversation, if there is one. Everything runs on one event loop, so counting is safe."""
+        free = not full(kind)
+        taken[kind] += free
+        try:
+            yield free
+        finally:
+            taken[kind] -= free
 
     @app.middleware("http")
     async def headers(request: Request, call_next):
@@ -209,6 +229,8 @@ def create_app(
 
     @app.get("/api/board")
     def get_board(day: date) -> dict[str, Any]:
+        if abs((day - business.demo_open_at.date()).days) > 3 * 366:
+            raise HTTPException(422, "that day is too far away")
         return query(lambda conn: board(conn, business, day))
 
     @app.get("/api/inbox")
@@ -253,14 +275,18 @@ def create_app(
     @app.websocket("/ws/conversation")
     async def conversation(socket: WebSocket) -> None:
         """A conversation in writing."""
-        if not same_origin(socket.headers):
-            await socket.close(code=1008)
-            return
+        with seat("chat") as free:
+            if not free or not same_origin(socket.headers):
+                await socket.close(code=1013 if not free else 1008)
+                return
+            await written(socket)
+
+    async def written(socket: WebSocket) -> None:
         await socket.accept()
         talk, generation = None, state["generation"]
         try:
             while True:
-                message = _message(await socket.receive_text())
+                message = _message(await asyncio.wait_for(socket.receive_text(), limits.max_minutes * 60))
                 if message is None:
                     await socket.send_json({"type": "error", "text": "That message could not be read."})
                 elif generation != state["generation"]:
@@ -280,13 +306,16 @@ def create_app(
                     await socket.send_json({"type": "events", "events": events})
                 else:
                     await socket.send_json({"type": "error", "text": "Start a call first."})
-        except WebSocketDisconnect:
+        except CallRemoved:
+            await socket.close(code=1000)
+        except (WebSocketDisconnect, TimeoutError):
             pass
         finally:
             # Not in a thread: this also runs when the task is cancelled, and the connection must stay open for it.
             if talk is not None:
-                if generation == state["generation"]:
-                    talk.hang_up()
+                with suppress(CallRemoved):
+                    if generation == state["generation"]:
+                        talk.hang_up()
                 talk.conn.close()
 
     @app.websocket("/ws/voice")
@@ -295,7 +324,14 @@ def create_app(
         if voice is None or scene not in SCENES or not same_origin(socket.headers):
             await socket.close(code=1008)
             return
-        from .voice.call import VoiceCall
+        with seat("voice") as free:
+            if not free:
+                await socket.close(code=1013)
+                return
+            await aloud(socket, scene)
+
+    async def aloud(socket: WebSocket, scene: str) -> None:
+        from .voice.call import TooFast, VoiceCall
         from .voice.recording import Recording
 
         await socket.accept()
@@ -306,7 +342,9 @@ def create_app(
             await socket.send_json({"type": "started", "call": talk.session.call_id})
             await call.start()
             while generation == state["generation"]:
-                packet = await socket.receive()
+                packet = await asyncio.wait_for(socket.receive(), 30)  # the page sends sound all the time
+                if talk.elapsed_ms() > (limits.max_minutes + 1) * 60_000:
+                    break
                 if packet["type"] == "websocket.disconnect":
                     break
                 if packet.get("bytes") is not None:
@@ -316,14 +354,16 @@ def create_app(
                         await call.typed(str(message.get("text", "")))
                     else:
                         await call.message(message)
-        except (WebSocketDisconnect, RuntimeError):  # the browser went away while we were sending
+        except (CallRemoved, TooFast):
+            await socket.close(code=1008)
+        except (WebSocketDisconnect, RuntimeError, TimeoutError):  # the browser went away while we were sending
             pass
         finally:
             await call.close(record=generation == state["generation"])
             talk.conn.close()
 
     if line:
-        _phone_routes(app, line, business, lambda session: Conversation(business, connect(path), session, llm))
+        _phone_routes(app, line, business, lambda s: Conversation(business, connect(path), s, llm), seat, full)
 
     @lru_cache(maxsize=64)
     def caller_line(scene: str, number: int) -> bytes:
@@ -350,7 +390,7 @@ def create_app(
     return app
 
 
-def _phone_routes(app: FastAPI, line: Line, business: Business, open_call) -> None:
+def _phone_routes(app: FastAPI, line: Line, business: Business, open_call, seat, full) -> None:
     """What Twilio calls. Everything without its signature is turned away."""
 
     def is_open() -> bool:
@@ -358,9 +398,12 @@ def _phone_routes(app: FastAPI, line: Line, business: Business, open_call) -> No
 
     @app.post("/twilio/voice")
     async def answer(request: Request) -> Response:
-        if line.form(await _body(request), request.headers.get("x-twilio-signature"), "/twilio/voice") is None:
+        form = line.form(await _body(request), request.headers.get("x-twilio-signature"), "/twilio/voice")
+        if form is None:
             raise HTTPException(403)
-        return Response(line.answer(), media_type="text/xml")
+        # With every place taken, the caller gets what they get when we are down: the office, or a recorded sentence.
+        answer = line.after({"SessionStatus": "failed"}, is_open()) if full("phone") else line.answer(form)
+        return Response(answer, media_type="text/xml")
 
     @app.post("/twilio/after")
     async def after(request: Request) -> Response:
@@ -374,7 +417,16 @@ def _phone_routes(app: FastAPI, line: Line, business: Business, open_call) -> No
         if not line.signed(socket.headers.get("x-twilio-signature"), f"{line.ws}/twilio/relay"):
             await socket.close(code=1008)
             return
+        with seat("phone") as free:
+            if not free:
+                await socket.close(code=1013)
+                return
+            await talk(socket)
+
+    async def talk(socket: WebSocket) -> None:
         await socket.accept()
+        started = time.monotonic()
+        ends = started + TICKET_SECONDS  # somebody who connects and says nothing does not keep a place
         inbox: asyncio.Queue[tuple[float, str] | None] = asyncio.Queue(maxsize=200)
 
         async def read() -> None:
@@ -385,20 +437,32 @@ def _phone_routes(app: FastAPI, line: Line, business: Business, open_call) -> No
             except (WebSocketDisconnect, RuntimeError):
                 await inbox.put(None)
 
-        call = RelayCall(lambda number: open_call(Session("phone", SystemClock(), number)), socket.send_json)
+        def begin(setup: dict[str, Any]) -> Conversation:
+            return open_call(Session("phone", SystemClock(), line.admit(setup)))
+
+        call = RelayCall(begin, socket.send_json)
         reader = asyncio.create_task(read())
         try:
-            while item := await inbox.get():
+            while item := await asyncio.wait_for(inbox.get(), max(0.0, ends - time.monotonic())):
                 arrived, raw = item
                 message = _message(raw)
                 if message and not await call.message(message, arrived):
                     break
-        except (WebSocketDisconnect, RuntimeError):  # the caller hung up while we were sending
+                if call.conversation is not None:
+                    ends = started + (business.limits.max_minutes + 1) * 60
+        except PermissionError:
+            log.warning("a phone conversation without a valid ticket was refused")
+            await socket.close(code=1008)
+        except TimeoutError:
+            with suppress(WebSocketDisconnect, RuntimeError):
+                await socket.send_json({"type": "end"})
+        except (CallRemoved, WebSocketDisconnect, RuntimeError):  # deleted, or hung up while we were sending
             pass
         finally:
             reader.cancel()
             if call.conversation is not None:
-                call.conversation.hang_up()
+                with suppress(CallRemoved):
+                    call.conversation.hang_up()
                 call.conversation.conn.close()
 
 

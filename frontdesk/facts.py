@@ -94,7 +94,9 @@ _LITERALS: list[tuple[str, re.Pattern[str]]] = [
     ("literal_number", re.compile(rf"\b(?:{_LARGE})\b", re.I)),
     ("literal_date", re.compile(r"\b(?:mon|tues|wednes|thurs|fri|satur|sun)days?\b", re.I)),
     ("literal_date", re.compile(rf"\b(?:{_MONTHS})\b", re.I)),
-    ("literal_date", re.compile(r"\b(?:in|on|early|late|next|this|of|by|until)\s+(?:may|march)\b", re.I)),
+    ("literal_date", re.compile(r"\b(?:in|on|early|late|mid|next|this|of|by|until)[\s-]+(?:may|march)\b", re.I)),
+    ("literal_date", re.compile(r"\b(?:tues?|weds|thurs?|thur|fri)\b|(?-i:\b(?:Mon|Wed|Sat|Sun)\b)", re.I)),
+    ("literal_date", re.compile(r"\bfortnight\b|\b(?:over|this|next)\s+(?:the\s+)?weekend\b|\bfirst thing\b", re.I)),
     ("literal_date", re.compile(rf"\bthe\s+(?:{_ORDINALS})\b", re.I)),
     (
         "literal_date",
@@ -105,7 +107,14 @@ _LITERALS: list[tuple[str, re.Pattern[str]]] = [
         ),
     ),
     ("literal_time", re.compile(rf"\b(?:{_SMALL})\s*(?:o'?\s?clock|a\.?m\b|p\.?m\b)", re.I)),
-    ("literal_time", re.compile(r"\b(?:noon|midday|midnight)\b", re.I)),
+    ("literal_time", re.compile(rf"\b(?:noon|midday|midnight)\b|\b(?:{_SMALL})[\s-]?ish\b", re.I)),
+    ("literal_time", re.compile(r"\b(?:half|quarter)\s+(?:past|to|after|of)\s+\w+", re.I)),
+    (
+        "literal_time",
+        re.compile(
+            rf"\b(?:half an|an|{_NUM}|a few|a couple of|several)\s+(?:minutes?|hours?|days?|weeks?|months?)\b", re.I
+        ),
+    ),
     (
         "literal_time",
         re.compile(
@@ -127,14 +136,25 @@ _LITERALS: list[tuple[str, re.Pattern[str]]] = [
 
 _PROMISES = re.compile(
     r"\b(?:for free|free of charge|(?:is|are|it's|that's|be) free\b(?: of charge)?(?! (?:at|on|then))|no (?:extra )?(?:charge|cost|fee)|"
-    r"at no|on the house|waiv\w+|half price|cheaper|discount\w*|refund\w*|guarantee\w*)\b",
+    r"at no|on the house|on us|complimentary|gratis|waiv\w+|half price|cheaper|discount\w*|refund\w*|guarantee\w*|"
+    r"money back|knock\s+\w+(?:\s+\w+)?\s+off|match\s+(?:that|the|their|any)\s+price|"
+    r"(?:won't|will not|doesn't|does not)\s+cost\s+you|(?:don't|do not|won't|needn't|no need to)\s+(?:have to |need to )?pay)\b",
     re.I,
 )
 # "I can't offer a discount" is fine. The refusal has to come first, in the same clause.
 _REFUSED = re.compile(r"\b(?:can't|cannot|can not|not able to|unable to|don't|do not|won't)\b[^,;:]{0,40}$", re.I)
 _NONE = re.compile(r"\bno $", re.I)
 _HUMAN = re.compile(r"\bI(?:'m| am) (?:a |an )?(?:real |actual |live )?(?:person|human|man|woman)\b", re.I)
-_SMALL_TALK = re.compile(r"\b(?:help|assist|do for|calling)\b[^.?!]{0,30}\btoday\b", re.I)
+_SMALL_TALK = re.compile(r"\b(?:help|assist|do for|calling|anything else)\b[^.?!]{0,30}\btoday\b", re.I)
+
+# Nobody is ever asked for these here, and no link or address is given out.
+_SECRETS = re.compile(
+    r"\b(?:(?:credit|debit|bank)?\s*card\s*(?:number|details?|info\w*)|number on (?:your|the) card|cvv|cvc|"
+    r"social security|passwords?|pin (?:code|number)|bank (?:account|details)|routing number)\b",
+    re.I,
+)
+_LINK = re.compile(r"https?:|\bwww\.|\S@\S|\b[\w-]+\.(?:com|net|org|io|co|info|biz|shop|example)\b", re.I)
+MAX_LENGTH = 450  # characters. About half a minute; nobody listens to more at once
 
 # A claim that something is done, and the actions that make it true.
 _HYPOTHETICAL = re.compile(
@@ -159,7 +179,38 @@ _CLAIMS: list[tuple[re.Pattern[str], frozenset[str]]] = [
         re.compile(r"\b(?:I'?ve|I have|we'?ve|been|is|'s)\s+(?:now\s+|just\s+)?cancell?ed\b", re.I),
         frozenset({"cancel"}),
     ),
-    (re.compile(r"\byou'?re all set\b", re.I), frozenset({"book", "move", "cancel", "message"})),
+    (
+        re.compile(
+            r"\byou'?re all set\b|\bwent ahead and\b|^\W*(?:all\s+)?done\b(?!\?)"
+            r"|\b(?:that'?s|it'?s|everything'?s|that is|it is|everything is)\s+(?:all\s+)?(?:sorted|done|set|arranged|taken care of)\b(?!\?)",
+            re.I,
+        ),
+        frozenset({"book", "move", "cancel", "message"}),
+    ),
+    (
+        re.compile(
+            r"\b(?:it'?s|that'?s|you'?re|you are|is|are)\s+(?:now\s+)?(?:in|on)\s+(?:the|our)\s+(?:calendar|schedule|books)\b"
+            r"|\b(?:I'?ve|I have)\s+(?:now\s+)?put\s+you\s+(?:down|in)\b",
+            re.I,
+        ),
+        frozenset({"book", "move"}),
+    ),
+    (re.compile(r"\b(?:is|are)\s+(?:now\s+)?gone\b", re.I), frozenset({"cancel"})),
+    (
+        re.compile(
+            r"\boffice\s+(?:has been|was|is)\s+(?:now\s+)?(?:told|informed|notified)\b"
+            r"|\bI\s+(?:just\s+)?(?:passed|told|informed|notified)\b",
+            re.I,
+        ),
+        frozenset({"message", "transfer", "emergency"}),
+    ),
+    (  # only code sends anybody, and it says so itself
+        re.compile(
+            r"\b(?:technician|plumber|colleague|someone|somebody|he|she)\s+is\s+(?:already\s+)?on\s+(?:the|his|her|their)\s+way\b",
+            re.I,
+        ),
+        frozenset(),
+    ),
     (
         re.compile(
             r"\b(?:I'?ve|I have|we'?ve)\s+(?:\w+\s+)?(?:taken|passed|left|logged|recorded|sent)\b"
@@ -200,7 +251,13 @@ def check(text: str, book: FactBook, *, done: set[str], verified: bool) -> list[
     for code, pattern in _LITERALS:
         found += [Violation(code, hit[0].strip()) for hit in pattern.finditer(scanned)]
 
+    if len(text) > MAX_LENGTH:
+        found.append(Violation("too_long", f"{len(text)} characters"))
+    if hit := _LINK.search(rest):
+        found.append(Violation("link", hit[0]))
     for sentence in _sentences(rest):
+        if (hit := _SECRETS.search(sentence)) and not _REFUSED.search(sentence[: hit.start()]):
+            found.append(Violation("asks_for_secret", hit[0].strip()))
         for hit in _PROMISES.finditer(sentence):
             before = sentence[: hit.start()]
             none_given = _NONE.search(before) and hit[0].lower().startswith(("discount", "refund", "guarantee"))
@@ -230,6 +287,9 @@ def explain(violations: list[Violation]) -> str:
         "claims_to_be_human": "you are an automated assistant",
         "unverified_disclosure": "the caller is not verified, so do not say whether an appointment exists",
         "false_completion": "no tool result says this was done",
+        "too_long": "one or two short sentences",
+        "link": "no web or email addresses",
+        "asks_for_secret": "never ask for card, bank or password details",
         "unspeakable": "the voice cannot pronounce this word; say it another way",
     }
     lines = dict.fromkeys(f"- {v.detail!r}: {advice[v.code]}" for v in violations)

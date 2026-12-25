@@ -35,6 +35,10 @@ LIMIT_OPEN = "This has taken a while, so I'm connecting you with a colleague. Pl
 LIMIT_CLOSED = "I have to end this conversation here. Please contact us again during opening hours. Goodbye."
 
 
+class CallRemoved(Exception):
+    """Somebody had this customer's data deleted while the call was still going on. Nothing more may be stored."""
+
+
 class Conversation:
     def __init__(
         self,
@@ -52,6 +56,7 @@ class Conversation:
         self.desk = Desk(business, conn, session)
         self.unsayable = unsayable  # words of a sentence the voice does not know
         self.recorded = recorded  # the audio is kept, so the greeting has to say so
+        self.removed = False  # the customer had their data deleted during the call
         self._events: list[Event] = []
         self._playing: list[dict[str, Any]] | None = None
 
@@ -306,11 +311,15 @@ class Conversation:
     def _emit(self, type_: str, **payload: Any) -> None:
         s = self.session
         s.events += 1
-        with write(self.conn):
-            self.conn.execute(
-                "INSERT INTO events (call_id, seq, ms, type, payload) VALUES (?, ?, ?, ?, ?)",
-                (s.call_id, s.events, self.elapsed_ms(), type_, json.dumps(payload, ensure_ascii=False)),
-            )
+        try:
+            with write(self.conn):
+                self.conn.execute(
+                    "INSERT INTO events (call_id, seq, ms, type, payload) VALUES (?, ?, ?, ?, ?)",
+                    (s.call_id, s.events, self.elapsed_ms(), type_, json.dumps(payload, ensure_ascii=False)),
+                )
+        except sqlite3.IntegrityError:  # the row of the call is gone
+            s.state, self.removed = "ended", True
+            raise CallRemoved(s.call_id) from None
         self._events.append({"type": type_, **payload})
 
     def _flush(self) -> list[Event]:

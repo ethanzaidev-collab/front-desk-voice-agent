@@ -85,6 +85,12 @@ class Limits:
     max_message_chars: int
     max_failed_verifications: int
     max_unclear_addresses: int
+    max_failed_checks_per_day: int
+    max_visits_per_number: int
+    max_messages: int
+    max_open_chats: int
+    max_open_voice_calls: int
+    max_open_phone_calls: int
     max_model_steps: int
     retention_days: int
 

@@ -221,7 +221,7 @@ def test_nothing_runs_after_a_hand_over(talk, conn):
 
 
 def test_the_model_can_raise_an_emergency_the_keywords_missed(talk, business):
-    events = talk(Script(use("report_emergency", kind="gas"))).turn("My stove hisses and I feel dizzy")
+    events = talk(Script(use("report_emergency", kind="gas"))).turn("Our oven keeps puffing and the birds went quiet")
     assert [e["source"] for e in events if e["type"] == "emergency"] == ["model"]
     assert spoken(events) == business.emergencies["gas"].script
 

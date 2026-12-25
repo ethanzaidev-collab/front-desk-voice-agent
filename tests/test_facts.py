@@ -173,3 +173,8 @@ def test_every_pair_of_facts_and_literals(book):
     """A correct placeholder does not excuse a made-up fact beside it."""
     for good, bad in itertools.product(("{S1}", "{P1}", "{A1}"), (*TIMES, *DATES, *PRICES)):
         assert codes(f"{good} and {bad}.", book), (good, bad)
+
+
+def test_small_talk_may_say_today_but_a_plan_may_not(book):
+    assert not codes("Is there anything else you need today?", book) | codes("How can I help you today?", book)
+    assert codes("Anything else? He is coming today.", book) and codes("We can send someone today.", book)

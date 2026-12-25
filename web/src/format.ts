@@ -57,6 +57,9 @@ const REASONS: Record<string, string> = {
   unverified_disclosure: "Booking details for an unverified caller",
   false_completion: "A claim that something was done when it was not",
   unspeakable: "A word the voice cannot pronounce",
+  too_long: "A speech instead of an answer",
+  link: "A web or email address",
+  asks_for_secret: "A request for card or password details",
 };
 export const reason = (code: string) => REASONS[code] ?? code;
 

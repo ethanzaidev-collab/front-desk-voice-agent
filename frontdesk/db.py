@@ -48,6 +48,14 @@ CREATE TABLE IF NOT EXISTS occupancy (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS occupancy_appointment ON occupancy (appointment_id);
 
+-- Failed identity checks of the last day, so that hanging up and calling again does not start the count at zero.
+CREATE TABLE IF NOT EXISTS failed_checks (
+    id INTEGER PRIMARY KEY,
+    line TEXT NOT NULL,  -- phone:+1... or chat:+1...
+    at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS failed_checks_line ON failed_checks (line, at);
+
 CREATE TABLE IF NOT EXISTS time_off (
     id INTEGER PRIMARY KEY,
     technician_id TEXT NOT NULL,

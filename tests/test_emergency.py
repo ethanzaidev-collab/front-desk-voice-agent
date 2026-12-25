@@ -1,6 +1,8 @@
-"""The keyword half of emergency recognition. Its recall on the held-out call set is measured separately, in eval/."""
+"""The keyword half of emergency recognition. Its recall on sentences by another author is measured in evals/danger.py."""
 
 from __future__ import annotations
+
+import time
 
 import pytest
 
@@ -116,3 +118,90 @@ def test_does_not_hang_on_hostile_text():
     for text in ("gas " * 5000, "smell " * 5000, "water " * 3000 + "x", "a" * 20000, "leak a b " * 3000):
         detect(text[:1000])
     assert time.perf_counter() - began < 0.5
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "There is a gas smell in the hallway.",
+        "It smells like gas.",
+        "Something smells like rotten eggs in here.",
+        "My carbon monoxide alarm is beeping.",
+        "The CO detector went off.",
+        "Water is coming through the ceiling.",
+        "The basement is flooding.",
+        "A pipe burst in the kitchen.",
+        "There's water everywhere.",
+        "My basement has a foot of water in it.",
+        "It's raining in my living room.",
+        "The water is up to my ankles.",
+        "There's smoke coming out of the furnace.",
+        "I see sparks at the water heater.",
+        "The boiler is on fire.",
+        "Something is burning behind the panel.",
+        "The outlet is smoking.",
+        "My wife fainted next to the furnace.",
+        "My husband is unconscious and the heater is on.",
+        "We all feel dizzy.",
+        "The hose came off the washer and water is going everywhere.",
+        "I can't turn the water off.",
+        "The gas pipe is leaking.",
+        "I think we hit a gas line.",
+        "The furnace just exploded.",
+        "The pipe you repaired last week just burst again",
+        "The battery is new but the alarm keeps beeping and I have a headache",
+    ],
+)
+def test_more_ways_to_say_it(said):
+    assert detect(said) is not None
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "The pilot light went out and there's no hot water coming.",
+        "My water heater is broken, no hot water since Monday.",
+        "I was sick last week so I missed the furnace visit.",
+        "The tap in the kitchen drips all night.",
+        "Our boiler makes a loud banging noise.",
+        "Can you install a gas stove for us?",
+        "Do you do gas line work?",
+        "The heater broke and it's cold in here, my kids are freezing.",
+        "I'd like a quote for a new water heater, gas or electric.",
+        "How much is it to replace a broken tap?",
+        "The toilet won't stop running.",
+        "The faucet won't shut off all the way, it drips.",
+        "My drain smells bad.",
+        "The kitchen sink stinks.",
+        "There's a funny smell from the drain in the bathroom.",
+        "Can you put in a carbon monoxide detector?",
+        "My smoke alarm needs a new battery.",
+        "I need the furnace checked before winter, everyone says so.",
+        "My husband was home sick when your technician came to fix the boiler.",
+        "The water pressure in the shower is weak.",
+        "Is the call-out fee charged everywhere?",
+        "The main line is slow, probably roots.",
+        "The heater split system needs a service.",
+        "Water comes out brown in the tub.",
+        "The water coming out of the tap is cloudy.",
+        "I can hear water running in the wall at night.",
+        "My alarm goes off at six so call after that.",
+        "The fireplace needs a service.",
+        "We have a fire place insert, gas.",
+        "Is it loud when you replace the boiler?",
+        "The detector chirps because of the battery.",
+        "You replaced a burst pipe for us last year.",
+    ],
+)
+def test_ordinary_work_with_dangerous_words(said):
+    assert detect(said) is None
+
+
+@pytest.mark.parametrize(
+    "words", ["smell ", "a ", "water gas smell sick ", "it ", "fire ", " ", "help fire! ", "pipe x ", "sewage water "]
+)
+def test_no_sentence_takes_long(words):
+    """These rules run while the caller waits, on whatever the caller says."""
+    start = time.perf_counter()
+    detect((words * 2000)[:2000])
+    assert time.perf_counter() - start < 0.2

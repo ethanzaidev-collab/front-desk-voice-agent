@@ -149,13 +149,26 @@ def _fill(business: Business, rng: random.Random, visit, customers, first: date,
 def rebuild(conn: sqlite3.Connection, business: Business) -> None:
     """Back to the untouched sample data, in place, so that open connections keep working."""
     with write(conn):
-        for table in ("events", "messages", "tickets", "calls", "occupancy", "appointments", "customers", "time_off"):
+        for table in (
+            "events",
+            "messages",
+            "tickets",
+            "calls",
+            "occupancy",
+            "appointments",
+            "customers",
+            "time_off",
+            "failed_checks",
+        ):
             conn.execute(f"DELETE FROM {table}")
     build(conn, business)
 
 
 def create(path: Path | str, business: Business) -> sqlite3.Connection:
     """A new sample database at this path. An existing one is emptied first."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.touch(mode=0o600)  # names, addresses and numbers: for this user only
     conn = connect(path, create=True)
     rebuild(conn, business)
     return conn

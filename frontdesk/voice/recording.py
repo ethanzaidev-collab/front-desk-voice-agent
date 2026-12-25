@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import wave
 from pathlib import Path
 
@@ -54,8 +55,10 @@ class Recording:
             for start, audio in side:
                 skip = max(0, -start)
                 sound[start + skip : start + len(audio), channel] = audio[skip:]
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with wave.open(str(self.path), "wb") as out:
+        self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        # Voices are personal data: nobody else on this machine may read them.
+        file = os.fdopen(os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb")
+        with file, wave.open(file, "wb") as out:
             out.setnchannels(2)
             out.setsampwidth(2)
             out.setframerate(RATE)

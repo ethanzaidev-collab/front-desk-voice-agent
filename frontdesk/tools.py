@@ -370,6 +370,9 @@ class Desk:
                 return Outcome({"status": "phone_needed"})
             if len(identity.tokens(name)) < 2:
                 return Outcome({"status": "full_name_needed"})
+        line = customer["phone"] if customer else number
+        if self._visits_from(line) >= self.business.limits.max_visits_per_number:
+            return Outcome({"status": "too_many_visits", "next": "transfer the caller"})
         door = self._confirmed_address(given) if given else customer["address"]
         if isinstance(door, Outcome):
             return door
@@ -445,7 +448,10 @@ class Desk:
         if self.session.verified:
             return Outcome({"status": "already_verified"})
         limit = self.business.limits.max_failed_verifications
-        if self.session.failed_verifications < limit:
+        # Kept apart, so that somebody in the web chat cannot lock out the real customer on the phone.
+        number = self.session.caller_number or identity.normalise_phone(phone)
+        line = f"{'phone' if self.session.caller_number else 'chat'}:{number}"
+        if self.session.failed_verifications < limit and not self._guessed_too_often(line):
             if not self.session.caller_number and not (phone and booking_reference):
                 return Outcome({"status": "more_needed", "needed": ["phone", "booking_reference"]})
             customer_id = identity.find_customer(
@@ -460,9 +466,29 @@ class Desk:
                 self.session.done.add("verify")
                 return Outcome({"status": "verified"})
             self.session.failed_verifications += 1
-        if self.session.failed_verifications >= limit:
-            return Outcome({"status": "locked"}, "transfer" if self._open() else None, "identity")
-        return Outcome({"status": "not_verified"})
+            with write(self.conn):
+                self.conn.execute("INSERT INTO failed_checks (line, at) VALUES (?, ?)", (line, self._now()))
+            if self.session.failed_verifications < limit:
+                return Outcome({"status": "not_verified"})
+        return Outcome({"status": "locked"}, "transfer" if self._open() else None, "identity")
+
+    def _now(self) -> int:
+        return to_minutes(self.session.clock.now())
+
+    def _guessed_too_often(self, line: str) -> bool:
+        """Over all conversations of the last day. The answer is the same whether or not the number is a customer's."""
+        with write(self.conn):
+            self.conn.execute("DELETE FROM failed_checks WHERE at < ?", (self._now() - 24 * 60,))
+        count = self.conn.execute("SELECT COUNT(*) FROM failed_checks WHERE line = ?", (line,)).fetchone()[0]
+        return count >= self.business.limits.max_failed_checks_per_day
+
+    def _visits_from(self, number: str) -> int:
+        """Upcoming visits that callers have booked from this number."""
+        return self.conn.execute(
+            "SELECT COUNT(*) FROM appointments a JOIN customers c ON c.id = a.customer_id"
+            " WHERE c.phone = ? AND a.call_id IS NOT NULL AND a.status = 'booked' AND a.start_min >= ?",
+            (number, self._now()),
+        ).fetchone()[0]
 
     def _own_appointment(self, ref: str) -> sqlite3.Row:
         fact = self.session.facts.get(ref, "appointment")
@@ -506,12 +532,15 @@ class Desk:
         if number is None:
             return Outcome({"status": "phone_needed"})
         same = (self.session.call_id, name.strip(), message.strip())
+        left = self.conn.execute("SELECT COUNT(*) FROM messages WHERE call_id = ?", same[:1]).fetchone()[0]
         failed = self.session.failed_verifications and not self.session.verified
         warning = "Identity check failed on this call" if failed else None
         with write(self.conn):
             if not self.conn.execute(
                 "SELECT 1 FROM messages WHERE call_id = ? AND name = ? AND body = ?", same
             ).fetchone():
+                if left >= self.business.limits.max_messages:
+                    return Outcome({"status": "enough_messages", "next": "say that the office has the messages"})
                 self.conn.execute(
                     "INSERT INTO messages (call_id, name, body, phone, warning, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                     (*same, number, warning, to_minutes(self.session.clock.now())),

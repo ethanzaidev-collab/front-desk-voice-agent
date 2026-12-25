@@ -87,6 +87,10 @@ def purge(conn: sqlite3.Connection, folder: Path, business: Business, now: int) 
     before = now - business.limits.retention_days * 24 * 60
     with write(conn):
         gone = _drop_calls(conn, folder, "started_at < ?", (before,))
+    kept = {row["id"] for row in conn.execute("SELECT id FROM calls")}
+    for sound in folder.glob("*.wav") if folder.is_dir() else ():
+        if sound.stem not in kept:  # its call was deleted, or never properly ended
+            sound.unlink(missing_ok=True)
     _shred(conn)
     return gone
 
@@ -113,6 +117,7 @@ def forget(conn: sqlite3.Connection, folder: Path, phone: str) -> dict[str, int]
         )
         visits = conn.execute(f"SELECT COUNT(*) FROM appointments WHERE customer_id IN ({marks})", people).fetchone()[0]
         conn.execute(f"DELETE FROM customers WHERE id IN ({marks})", people)
+        conn.execute("DELETE FROM failed_checks WHERE line IN (?, ?)", (f"phone:{number}", f"chat:{number}"))
     _shred(conn)
     return {"customers": len(people), "visits": visits, "calls": calls}
 

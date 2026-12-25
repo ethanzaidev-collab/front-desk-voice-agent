@@ -54,7 +54,7 @@ def parse(raw: str) -> Reply:
         raise ValueError('"calls" must be a list of {"name": ..., "args": ...}')
     if not isinstance(data.get("say", ""), str):
         raise ValueError('"say" must be text')
-    number = hashlib.sha256(raw.encode()).hexdigest()[:6]
+    number = hashlib.sha256(f"{raw.strip()}\n".encode()).hexdigest()[:6]  # the same live and in a replay
     return Reply(
         data.get("say", ""), [Call(f"call_{number}_{i}", c["name"], c.get("args", {})) for i, c in enumerate(calls)]
     )

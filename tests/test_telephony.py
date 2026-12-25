@@ -8,7 +8,9 @@ https://www.twilio.com/docs/voice/twiml/connect/conversationrelay (read in Decem
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
+import time
 import xml.etree.ElementTree as ET
 from urllib.parse import urlencode
 
@@ -18,10 +20,11 @@ from starlette.websockets import WebSocketDisconnect
 
 from frontdesk import engine, seed
 from frontdesk.engine import Conversation
+from frontdesk.identity import normalise_phone
 from frontdesk.offline import OfflineModel
 from frontdesk.server import create_app
 from frontdesk.session import Session
-from frontdesk.telephony import SPEAKING_MS, Line, RelayCall, heard_upto, signature, speakable
+from frontdesk.telephony import SPEAKING_MS, TICKET_SECONDS, Line, RelayCall, heard_upto, signature, speakable
 from tests.conftest import Script, dump, use
 
 TOKEN, URL = "test-token-of-nobody", "https://desk.example"
@@ -171,7 +174,9 @@ def relay(business, conn, clock):
 
         async def main():
             call = RelayCall(
-                lambda number: Conversation(business, conn, Session("phone", clock, number), model or OfflineModel()),
+                lambda setup: Conversation(
+                    business, conn, Session("phone", clock, normalise_phone(setup["from"])), model or OfflineModel()
+                ),
                 send,
                 clock=lambda: now[0],
                 pause=pause,
@@ -207,16 +212,16 @@ def test_a_booking_over_the_phone(relay, conn):
     assert wait >= len(goodbye["token"]) * SPEAKING_MS / 1000 and end == {"type": "end", "handoffData": '{"to": null}'}
 
 
-def test_the_number_comes_from_the_line(relay):
+def test_the_number_comes_from_the_line(line):
     for given, kept in (
         (seed.MARIA["phone"], seed.MARIA["phone"]),
         ("anonymous", None),
-        (None, None),
-        (5, None),
+        ("", None),
         ("+44 20", None),
     ):
-        call, _ = relay([({**SETUP, "from": given}, 0)])
-        assert call.conversation.session.caller_number == kept
+        line.answer({"CallSid": "CA1", "From": given})
+        assert line.admit({"callSid": "CA1", "customParameters": {"ticket": next(iter(line.tickets))}}) == kept
+        assert not line.tickets
 
 
 def test_a_gas_leak_goes_to_the_on_call_technician(relay, business):
@@ -293,11 +298,89 @@ def test_rubbish_does_not_end_the_call(relay):
     assert len(sent) == 1 and call.conversation.session.state == "active"
 
 
+RELAY = {"x-twilio-signature": signature(TOKEN, "wss://desk.example/twilio/relay")}
+
+
+def ring(client, number=seed.NEW_CALLER, call=SETUP["callSid"]):
+    """The webhook of an incoming call. Returns the setup message that Twilio would send next."""
+    answer = post(client, "/twilio/voice", {"CallSid": call, "From": number, "To": "+12025550100"})
+    parameter = ET.fromstring(answer.text).find("Connect/ConversationRelay/Parameter")
+    return {
+        **SETUP,
+        "callSid": call,
+        "from": number,
+        "customParameters": {parameter.get("name"): parameter.get("value")},
+    }
+
+
+def refused(client, setup):
+    with client.websocket_connect("/twilio/relay", headers=RELAY) as ws:
+        ws.send_json(setup)
+        with pytest.raises(WebSocketDisconnect) as closed:
+            ws.receive_json()
+    return closed.value.code == 1008
+
+
+def test_a_copied_signature_does_not_open_a_conversation(client, conn):
+    """The signature of the WebSocket is the same for every call. Without the ticket of the webhook it is worth nothing."""
+    setup = ring(client)
+    wrong = [
+        {},
+        None,
+        [],
+        {"ticket": ""},
+        {"ticket": 7},
+        {"ticket": "guess"},
+        {"Ticket": setup["customParameters"]["ticket"]},
+    ]
+    assert all(refused(client, {**setup, "customParameters": given}) for given in wrong)
+    assert refused(client, {**setup, "callSid": "CA1"})  # the ticket of another call, and now it is used up
+    assert refused(client, setup)
+    assert dump(conn, "calls") == {"calls": []}
+
+
+def test_a_ticket_works_once_and_not_for_long(client, monkeypatch):
+    setup = ring(client)
+    with client.websocket_connect("/twilio/relay", headers=RELAY) as ws:
+        ws.send_json(setup)
+        assert ws.receive_json()["type"] == "text"
+    assert refused(client, setup)
+    late, now = ring(client), time.monotonic()
+    monkeypatch.setattr("frontdesk.telephony.time.monotonic", lambda: now + TICKET_SECONDS + 1)
+    assert refused(client, late)
+
+
+def test_the_number_is_the_one_from_the_signed_webhook(client, conn):
+    setup = ring(client, seed.NEW_CALLER)
+    with client.websocket_connect("/twilio/relay", headers=RELAY) as ws:
+        ws.send_json({**setup, "from": seed.MARIA["phone"]})
+        ws.receive_json()
+    assert conn.execute("SELECT caller_number FROM calls").fetchone()[0] == seed.NEW_CALLER
+
+
+def test_one_caller_too_many_reaches_the_office(db_path, business, line):
+    limits = dataclasses.replace(business.limits, max_open_phone_calls=1)
+    small = dataclasses.replace(business, limits=limits)
+    with TestClient(create_app(db_path, small, OfflineModel(), line=line)) as client:
+        first, second = ring(client), ring(client, call="CA2")
+        with client.websocket_connect("/twilio/relay", headers=RELAY) as ws:
+            ws.send_json(first)
+            ws.receive_json()
+            answer = post(client, "/twilio/voice", {"CallSid": "CA3", "From": seed.NEW_CALLER})
+            root = ET.fromstring(answer.text)
+            assert root.find("Connect") is None and (root.find("Dial") is not None or root.find("Say") is not None)
+            with pytest.raises(WebSocketDisconnect), client.websocket_connect("/twilio/relay", headers=RELAY) as other:
+                other.send_json(second)
+                other.receive_json()
+        form, until = {"CallSid": "CA4", "From": seed.NEW_CALLER}, time.monotonic() + 5
+        while "<Connect" not in post(client, "/twilio/voice", form).text:  # the place is free again
+            assert time.monotonic() < until
+
+
 def test_over_a_real_socket(client, conn):
-    headers = {"x-twilio-signature": signature(TOKEN, "wss://desk.example/twilio/relay")}
-    with client.websocket_connect("/twilio/relay", headers=headers) as ws:
+    with client.websocket_connect("/twilio/relay", headers=RELAY) as ws:
         ws.send_text("not json")
-        ws.send_json(SETUP)
+        ws.send_json(ring(client))
         assert "automated assistant" in ws.receive_json()["token"]
         ws.send_json(prompt("How much is the call-out fee?"))
         assert "$89" in ws.receive_json()["token"]
