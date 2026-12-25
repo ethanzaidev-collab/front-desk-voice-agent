@@ -221,8 +221,8 @@ class Desk:
             "minutes": minutes,
         }
 
-    def _slot(self, opening: Opening, service_id: str, area_id: str, moving: int | None) -> dict[str, str]:
-        when = self._when(opening.start)
+    def _slot(self, opening: Opening, wanted: tuple) -> dict[str, str]:
+        when, (service_id, area_id, _, _, moving) = self._when(opening.start), wanted
         fact = self._fact(
             "slot",
             f"{when['day']} at {when['time']}",
@@ -232,6 +232,7 @@ class Desk:
                 "service": service_id,
                 "area": area_id,
                 "moving": moving,
+                "wanted": wanted,
                 "expires": to_minutes(self.session.clock.now()) + self.business.booking.offer_ttl_minutes,
             },
             target=self._board_target(opening.technician_id, opening.start, opening.end - opening.start),
@@ -340,13 +341,22 @@ class Desk:
             day = _iso_date(date)
             if day is None:
                 return Outcome({"status": "error", "problem": "date must be YYYY-MM-DD"})
-        found = self.scheduler.search(service, area_id, day, part_of_day, ignore=moving)
+        wanted = (service, area_id, date, part_of_day, moving)
+        found = self.scheduler.search(service, area_id, day, part_of_day, moving, self._declined(wanted))
         result: dict[str, Any] = {"status": "ok" if found.openings else "nothing_free"}
         if day is not None:
             asked = self._fact("day", say_day(day))
             result["asked_for"] = {"ref": asked.ref, "day": asked.text, "status": found.requested}
-        result["slots"] = [self._slot(opening, service, area_id, moving) for opening in found.openings]
+        result["slots"] = [self._slot(opening, wanted) for opening in found.openings]
         return Outcome(result)
+
+    def _declined(self, wanted: tuple) -> set[int]:
+        """Times the caller has already heard in answer to the same question. Asked again, they want others."""
+        return {
+            fact.data["opening"].start
+            for fact in self.session.facts.facts.values()
+            if fact.kind == "slot" and fact.data["wanted"] == wanted and self._heard(fact)
+        }
 
     def _note(self, label: str, row: sqlite3.Row) -> None:
         when = self._when(row["start_min"])

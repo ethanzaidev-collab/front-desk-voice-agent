@@ -384,6 +384,29 @@ def test_a_day_is_only_called_full_when_it_is(desk):
     assert desk().run("find_slots", asked).result["asked_for"]["status"] == "open"
 
 
+@pytest.mark.parametrize("date", [None, "2027-01-14", "2027-01-16"])
+def test_asked_again_it_offers_other_times(desk, date):
+    """The same question used to get the same two times for ever, however often the caller said no."""
+    d, seen = desk(), []
+    asked = {"service": "leak_repair", "area": "Old Town"} | ({"date": date} if date else {})
+    for _ in range(10 if date == "2027-01-16" else 4):
+        result = d.run("find_slots", asked).result
+        slots = [d.session.facts.facts[s["ref"]] for s in result["slots"]]
+        assert slots and not {f.data["opening"].start for f in slots} & set(seen)
+        seen += [f.data["opening"].start for f in slots]
+        for fact in slots:
+            fact.spoken_turn = d.session.turn
+        d.session.turn += 1
+    if date == "2027-01-16":  # a short Saturday: in the end there is nothing else, and that is what it says
+        assert result["asked_for"]["status"] == "nothing_else"
+
+
+def test_times_nobody_has_heard_yet_are_offered_again(desk):
+    d = desk()
+    first, second = (d.run("find_slots", {"service": "leak_repair", "area": "Old Town"}).result["slots"] for _ in "ab")
+    assert [s["time"] for s in first] == [s["time"] for s in second]
+
+
 # --- arguments ------------------------------------------------------------------------------------------------------
 
 WORDS = st.one_of(

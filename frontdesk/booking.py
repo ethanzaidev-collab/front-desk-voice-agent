@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import secrets
 import sqlite3
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
@@ -38,8 +38,8 @@ class Opening:
 
 @dataclass(frozen=True)
 class Search:
-    """What was found. `requested` says how the asked-for day looked: open, closed, past, too_far, full, or
-    full_at_that_time when only the wanted part of the day is taken."""
+    """What was found. `requested` says how the asked-for day looked: open, closed, past, too_far, full,
+    full_at_that_time when only the wanted part of the day is taken, or nothing_else besides what was declined."""
 
     openings: tuple[Opening, ...]
     requested: str | None
@@ -153,8 +153,13 @@ class Scheduler:
         on: date | None = None,
         part_of_day: str | None = None,
         ignore: int | None = None,
+        declined: Collection[int] = (),
     ) -> Search:
-        """A few times to offer, from the requested day onwards."""
+        """A few times to offer, from the requested day onwards.
+
+        `declined` are starts the caller has heard and not taken. They are not offered again, and what is close to them
+        only when the requested day has nothing else.
+        """
         booking = self.business.booking
         service, area = self.business.services[service_id], self.business.areas[area_id]
         today = self.clock.now().astimezone(self.business.tz).date()
@@ -166,7 +171,12 @@ class Scheduler:
         found: list[Opening] = []
         day = first
         while day <= last and len(found) < booking.offer_count:
-            for opening in self.openings_on(day, service, area, ignore):
+            openings: Iterable[Opening] = self.openings_on(day, service, area, ignore)
+            if declined:
+                left = [o for o in openings if o.start not in declined]
+                apart = [o for o in left if min(abs(o.start - d) for d in declined) >= booking.offer_gap_minutes]
+                openings = apart or (left if day == on else [])
+            for opening in openings:
                 local = to_local(opening.start, self.business.tz).time()
                 if part_of_day and not PARTS_OF_DAY[part_of_day][0] <= local < PARTS_OF_DAY[part_of_day][1]:
                     continue
@@ -178,6 +188,8 @@ class Scheduler:
             if day == on and requested == "open" and not found:
                 other_times = part_of_day and next(self.openings_on(day, service, area, ignore), None)
                 requested = "full_at_that_time" if other_times else "full"
+                if declined:
+                    requested = "nothing_else"
             day += timedelta(days=1)
         return Search(tuple(found), requested)
 

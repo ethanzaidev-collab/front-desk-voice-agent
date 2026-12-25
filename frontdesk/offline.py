@@ -206,8 +206,9 @@ def _report(m: Memo, last: dict[str, Any], status: str, call, ask) -> Reply | No
     if name == "find_slots":
         asked = result.get("asked_for")
         why = ""
-        if asked and asked["status"] in ("closed", "full", "past", "too_far"):
+        if asked and asked["status"] != "open":
             words = {"closed": "we're closed", "full": "we're fully booked", "past": "that day has passed"}
+            words |= {"full_at_that_time": "that part of the day is taken", "nothing_else": "there is nothing else"}
             why = f"I'm afraid {words.get(asked['status'], 'that is too far ahead')} on {{{asked['ref']}}}. "
         if status == "ok":
             first, *others = result["slots"]
