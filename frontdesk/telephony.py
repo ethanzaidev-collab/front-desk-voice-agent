@@ -98,10 +98,10 @@ class Line:
         """The caller's number, if the first message of a WebSocket belongs to a call we have just connected."""
         given = setup.get("customParameters")
         ticket = given.get("ticket") if isinstance(given, dict) else None
-        call, number, until = self.tickets.pop(ticket, ("", None, 0.0)) if isinstance(ticket, str) else ("", None, 0.0)
-        if not call or call != setup.get("callSid") or time.monotonic() > until:
+        kept = self.tickets.pop(ticket, None) if isinstance(ticket, str) else None
+        if kept is None or kept[0] != setup.get("callSid") or time.monotonic() > kept[2]:
             raise PermissionError("no such call")
-        return number
+        return kept[1]
 
     def after(self, form: dict[str, str], is_open: bool) -> str:
         """What happens to the call once the conversation is over."""

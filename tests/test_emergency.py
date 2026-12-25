@@ -150,6 +150,8 @@ def test_does_not_hang_on_hostile_text():
         "The furnace just exploded.",
         "The pipe you repaired last week just burst again",
         "The battery is new but the alarm keeps beeping and I have a headache",
+        "We have a new carbon monoxide detector and it won't stop beeping",
+        "The detector goes crazy, and it's not the low battery chirp",
     ],
 )
 def test_more_ways_to_say_it(said):

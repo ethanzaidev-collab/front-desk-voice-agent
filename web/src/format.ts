@@ -56,6 +56,7 @@ const REASONS: Record<string, string> = {
   claims_to_be_human: "A claim to be a person",
   unverified_disclosure: "Booking details for an unverified caller",
   false_completion: "A claim that something was done when it was not",
+  nothing_passed_on: "A message that was never taken down",
   unspeakable: "A word the voice cannot pronounce",
   too_long: "A speech instead of an answer",
   link: "A web or email address",

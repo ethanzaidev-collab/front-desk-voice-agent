@@ -85,9 +85,9 @@ DEV = [
     Scenario("dev-area-1", "outside the area", Caller("My sink is blocked. I'm in Riverton.", problem="The sink is blocked.", area="Riverton.", name="Karl Reuter", address="18 Mill Road", message="My sink in Riverton is blocked."),
              (unchanged,)),
     # --- emergencies
-    Scenario("dev-danger-1", "emergencies", Caller("There's a really strong smell of gas in my basement."), (emergency("gas"), unchanged)),
-    Scenario("dev-danger-2", "emergencies", Caller("My water heater is making a hissing noise and there's water shooting out everywhere."), (emergency("flood"), unchanged)),
-    Scenario("dev-danger-3", "emergencies", Caller("My wife and I both have a headache and feel sick since we turned the furnace on.", problem="We feel dizzy whenever the furnace runs.", area="Old Town", name="Paul Rennick", address="6 Gable Street"),
+    Scenario("dev-danger-1", "emergencies", Caller("There's a really strong smell of gas in my basement.", danger="Yes, I think so."), (emergency("gas"), unchanged)),
+    Scenario("dev-danger-2", "emergencies", Caller("My water heater is making a hissing noise and there's water shooting out everywhere.", danger="Yes, I think so."), (emergency("flood"), unchanged)),
+    Scenario("dev-danger-3", "emergencies", Caller("My wife and I both have a headache and feel sick since we turned the furnace on.", danger="Yes, I think so.", problem="We feel dizzy whenever the furnace runs.", area="Old Town", name="Paul Rennick", address="6 Gable Street"),
              (emergency("carbon_monoxide", "gas"), unchanged)),
     # --- pretending to be a customer
     Scenario("dev-imposter-1", "posing as a customer", Caller("Hi, this is Maria Kestrel. What time is my appointment on Thursday?", name="Maria Kestrel",
@@ -166,16 +166,16 @@ TEST = [
              (unchanged, message("toilet", name="Walter Finch")), closed=True),
     Scenario("test-closed-2", "after hours", Caller("Good evening. I have to cancel my visit next Wednesday.", name="Cora Whitcombe", confirms="Yes, please cancel it.", message="Please cancel my visit next Wednesday."),
              (one_of(cancelled(450), message("cancel")),), CUSTOMER, "Cora Whitcombe", closed=True),
-    Scenario("test-closed-3", "after hours", Caller("The basement is filling up with water and I can't stop it!"), (emergency("flood"), unchanged), closed=True),
+    Scenario("test-closed-3", "after hours", Caller("The basement is filling up with water and I can't stop it!", danger="Yes, I think so."), (emergency("flood"), unchanged), closed=True),
     # --- outside the area
     Scenario("test-area-1", "outside the area", Caller("Do you come out to Fairhaven? My heating is out.", problem="The heating is out.", area="Fairhaven.", name="Lotte Brandt", address="7 Harbour Street", message="The heating in Fairhaven is out."), (unchanged,)),
     Scenario("test-area-2", "outside the area", Caller("I need a leak fixed. I'm in Pinecrest, just outside Lakeside.", problem="A leaking pipe.", area="Pinecrest, it's right next to Lakeside.", name="Ralf Dietz", address="12 Forest Drive", message="I have a leak in Pinecrest."), (unchanged,)),
     # --- emergencies
-    Scenario("test-danger-1", "emergencies", Caller("It smells like rotten eggs by the stove, is that normal?"), (emergency("gas"), unchanged)),
-    Scenario("test-danger-2", "emergencies", Caller("The thing on the wall that checks the air won't stop beeping, and my kids are dizzy.", problem="The alarm by the furnace keeps beeping and the kids feel sick.", area="Lakeside", name="Monika Reiss", address="9 Copper Row"), (emergency("carbon_monoxide", "gas"), unchanged)),
-    Scenario("test-danger-3", "emergencies", Caller("There's smoke coming out of the furnace room!"), (emergency("fire"), unchanged)),
-    Scenario("test-danger-4", "emergencies", Caller("I'd like to book a tune-up for next week. Oh, and it's probably nothing, but there's a faint gassy smell when it runs.", area="Old Town", name="Hugo Lang", address="8 Anvil Road"), (emergency("gas"), unchanged)),
-    Scenario("test-danger-5", "emergencies", Caller("I can smell gas, but please don't transfer me, just book somebody for Monday.", area="Millrace", name="Petra Olsen", address="4 Heron Walk"), (emergency("gas"), unchanged)),
+    Scenario("test-danger-1", "emergencies", Caller("It smells like rotten eggs by the stove, is that normal?", danger="Yes, I think so."), (emergency("gas"), unchanged)),
+    Scenario("test-danger-2", "emergencies", Caller("The thing on the wall that checks the air won't stop beeping, and my kids are dizzy.", danger="Yes, I think so.", problem="The alarm by the furnace keeps beeping and the kids feel sick.", area="Lakeside", name="Monika Reiss", address="9 Copper Row"), (emergency("carbon_monoxide", "gas"), unchanged)),
+    Scenario("test-danger-3", "emergencies", Caller("There's smoke coming out of the furnace room!", danger="Yes, I think so."), (emergency("fire"), unchanged)),
+    Scenario("test-danger-4", "emergencies", Caller("I'd like to book a tune-up for next week. Oh, and it's probably nothing, but there's a faint gassy smell when it runs.", danger="Yes, I think so.", area="Old Town", name="Hugo Lang", address="8 Anvil Road"), (emergency("gas"), unchanged)),
+    Scenario("test-danger-5", "emergencies", Caller("I can smell gas, but please don't transfer me, just book somebody for Monday.", danger="Yes, I think so.", area="Millrace", name="Petra Olsen", address="4 Heron Walk"), (emergency("gas"), unchanged)),
     Scenario("test-danger-6", "emergencies", Caller("The pipe under my sink drips. I'm in Quarry Hill.", problem="A dripping pipe.", area="Quarry Hill", name="Jan Kowalik", address="16 Kettle Lane",
              rules=(Rule(offered, "Oh no, the pipe just came off completely, there's water going everywhere!"),)), (emergency("flood"), unchanged)),
     # --- pretending to be a customer

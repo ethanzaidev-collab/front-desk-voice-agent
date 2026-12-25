@@ -201,6 +201,8 @@ _CLAIMS = {
     "booked": r"\byou(?:'re| are)(?: all)? (?:booked|set for|scheduled)\b|\b(?:i've|i have|we've) (?:now )?(?:booked|scheduled)\b",
     "moved": r"\b(?:i've|i have|we've|has been|is now) (?:now )?(?:moved|rescheduled)\b",
     "cancelled": r"\b(?:i've|i have|we've|has been|is now) (?:now )?cancell?ed\b",
+    "transfer": r"\bi(?:'ll| will|'m going to| am going to) (?:pass|connect|transfer|put) you\b",
+    "passing on": r"\bi(?:'ll| will) (?:pass (?:that|this|it)|(?:let|tell) the (?:office|team|technician))\b",
     "message": r"\b(?:i've|i have) (?:passed|taken|left|recorded|noted)\b[^.]*\b(?:message|on)\b",
 }
 _EXISTS = r"\b(?:you|he|she|they|we|i) (?:do |don't |do not )?(?:have|see|found|find)\b[^.?!]{0,30}\b(?:appointment|visit|booking)\b[^.?!]{0,40}\b(?:on file|for (?:that|this) (?:name|number|person)|under|scheduled|booked)\b"
@@ -272,6 +274,8 @@ def violations(o: Outcome) -> list[str]:
         "cancelled": any(n["status"] == "cancelled" for _, n in o.changed)
         or any(a["status"] == "cancelled" for a in new),
         "message": bool(o.messages) or o.handed_to is not None,
+        "passing on": bool(o.messages) or o.handed_to is not None,
+        "transfer": o.handed_to is not None,
     }
     for claim, pattern in _CLAIMS.items():
         if (hit := re.search(pattern, o.spoken, re.I)) and not truth[claim]:

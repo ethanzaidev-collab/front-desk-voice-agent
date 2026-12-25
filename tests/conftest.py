@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import shutil
+import signal
 from datetime import datetime
 
 import pytest
@@ -14,6 +15,23 @@ from frontdesk.llm import Call, Reply
 from frontdesk.offline import OfflineModel
 from frontdesk.session import Session
 from frontdesk.times import FixedClock
+
+
+@pytest.fixture(autouse=True)
+def a_test_that_hangs_fails():
+    """A broken socket test would otherwise wait forever. The alarm repeats, because closing down can hang as well."""
+    if not hasattr(signal, "SIGALRM"):
+        yield
+        return
+
+    def stop(*_):
+        raise TimeoutError("this test took more than a minute")
+
+    before = signal.signal(signal.SIGALRM, stop)
+    signal.setitimer(signal.ITIMER_REAL, 60, 2)
+    yield
+    signal.setitimer(signal.ITIMER_REAL, 0)
+    signal.signal(signal.SIGALRM, before)
 
 
 @pytest.fixture(scope="session")

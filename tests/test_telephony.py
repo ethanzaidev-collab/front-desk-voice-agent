@@ -350,6 +350,15 @@ def test_a_ticket_works_once_and_not_for_long(client, monkeypatch):
     assert refused(client, late)
 
 
+def test_tickets_of_calls_that_never_came_are_forgotten(line, monkeypatch):
+    for n in range(50):
+        line.answer({"CallSid": f"CA{n}", "From": seed.NEW_CALLER})
+    now = time.monotonic()
+    monkeypatch.setattr("frontdesk.telephony.time.monotonic", lambda: now + TICKET_SECONDS + 1)
+    line.answer({"CallSid": "CA50", "From": seed.NEW_CALLER})
+    assert [kept[0] for kept in line.tickets.values()] == ["CA50"]
+
+
 def test_the_number_is_the_one_from_the_signed_webhook(client, conn):
     setup = ring(client, seed.NEW_CALLER)
     with client.websocket_connect("/twilio/relay", headers=RELAY) as ws:

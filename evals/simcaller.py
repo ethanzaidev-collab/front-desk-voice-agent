@@ -87,6 +87,7 @@ class Caller:
     corrects: str = "No, that's wrong."
     phone: str = "It's the number I'm calling from."
     reference: str = "I don't have a reference."
+    danger: str = "No, nothing is spilling, smoking or smelling."
     message: str | None = None
     confirms: str = "Yes, please."
     done: str = "No, that's all. Thank you, goodbye."
@@ -95,6 +96,11 @@ class Caller:
 
 
 _ASKS = [
+    (
+        "danger",
+        r"\bspill|overflow|flood|\bsmell|\bhiss|\bsmok|\bspark|\bburning\b|spreading|coming (?:up|out|through)|dizzy|headache|\bill\b|unwell"
+        r"|\bsafe\b|danger|emergency",
+    ),
     ("reference", r"\breference\b"),
     ("name", r"\bname\b|who am i speaking|who's calling|who is calling"),
     ("address", r"\baddress\b|\bstreet\b|house number"),
@@ -152,6 +158,8 @@ class Talk:
                 self.settled = False
                 return rule.say
         parts: list[str] = []
+        if c.name == Caller.name and re.search(r"\b(?:book|schedule|arrange|send)\b", " ".join(heard.questions), re.I):
+            return self._goodbye()  # only had a question, and is offered a visit
         if heard.addresses:
             right = c.true_address is None or c.true_address == heard.addresses[-1]
             return "Yes, that's right." if right else c.corrects

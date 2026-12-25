@@ -13,11 +13,13 @@ from starlette.websockets import WebSocketDisconnect
 
 from frontdesk import emergency, facts, records, seed
 from frontdesk.booking import new_reference
-from frontdesk.db import connect
+from frontdesk.db import connect, write
+from frontdesk.engine import CallRemoved
 from frontdesk.facts import FactBook
 from frontdesk.offline import OfflineModel
 from frontdesk.records import path_of
 from frontdesk.server import create_app
+from frontdesk.times import to_minutes
 from tests.conftest import Script, dump, kinds, spoken, use
 from tests.test_server import aloud, begin, pcm, say, until
 
@@ -188,7 +190,7 @@ def test_no_input_makes_the_patterns_crawl(word):
 # --- identity, over many calls --------------------------------------------------------------------------------------
 
 
-def test_names_cannot_be_guessed_by_calling_again(talk, conn):
+def test_names_cannot_be_guessed_by_calling_again(talk, conn, clock):
     """Three wrong names end the check in one call. Without a memory the next call would start at zero."""
     for guess in range(12):
         c = talk(
@@ -196,6 +198,7 @@ def test_names_cannot_be_guessed_by_calling_again(talk, conn):
         )
         c.turn("hello")
         c.hang_up()
+        clock.advance(minutes=30)
     c = talk(Script(use("verify_caller", name="Maria Kestrel"), "Sorry."), number=seed.MARIA["phone"])
     events = c.turn("It's Maria Kestrel")
     assert next(e for e in events if e["type"] == "tool")["result"] == {"status": "locked"}
@@ -341,7 +344,57 @@ def test_a_page_from_elsewhere_gets_nothing(db_path, business):
         assert "'unsafe-inline'" not in policy and "default-src 'self'" in policy and "frame-ancestors 'none'" in policy
 
 
+def fail_checks(conn, business, *lines):
+    now = to_minutes(business.demo_open_at)
+    with write(conn):
+        for line in lines:
+            conn.executemany("INSERT INTO failed_checks (line, at) VALUES (?, ?)", [(line, now)] * 9)
+
+
+def test_a_chat_cannot_lock_out_the_customer_on_the_phone(talk, conn, business):
+    fail_checks(conn, business, f"chat:{seed.MARIA['phone']}")
+    c = talk(Script(use("verify_caller", name="Maria Kestrel"), "Hello."), number=seed.MARIA["phone"])
+    c.turn("It's Maria Kestrel")
+    assert c.session.verified
+
+
+def test_failed_checks_are_not_kept(conn, business, tmp_path):
+    """They hold a phone number, so they go with the customer, with a reset, and after a day."""
+    lines = [f"{kind}:{seed.MARIA['phone']}" for kind in ("chat", "phone")]
+    count = "SELECT COUNT(*) FROM failed_checks"
+    fail_checks(conn, business, *lines, "phone:+12025550163")
+    records.forget(conn, tmp_path, seed.MARIA["phone"])
+    assert conn.execute(count).fetchone()[0] == 9
+    records.purge(conn, tmp_path, business, to_minutes(business.demo_open_at) + 25 * 60)
+    assert conn.execute(count).fetchone()[0] == 0
+    fail_checks(conn, business, *lines)
+    seed.rebuild(conn, business)
+    assert conn.execute(count).fetchone()[0] == 0
+
+
 # --- deleted means deleted, also during a call ----------------------------------------------------------------------
+
+
+def test_forgetting_somebody_who_is_in_the_chat(db_path, business, tmp_path):
+    with TestClient(create_app(db_path, business, OfflineModel())) as client:
+        with client.websocket_connect("/ws/conversation") as ws:
+            call, _ = begin(ws, "move")
+            conn = connect(db_path)
+            records.forget(conn, tmp_path, seed.MARIA["phone"])
+            ws.send_json({"type": "say", "text": "Hello?"})
+            with pytest.raises(WebSocketDisconnect) as closed:
+                ws.receive_json()
+            assert closed.value.code == 1000
+        assert conn.execute("SELECT COUNT(*) FROM events WHERE call_id = ?", (call,)).fetchone()[0] == 0
+        conn.close()
+
+
+def test_a_removed_call_is_over(talk, conn, tmp_path):
+    c = talk(Script("Yes?", "Yes?"), number=seed.MARIA["phone"])
+    records.forget(conn, tmp_path, seed.MARIA["phone"])
+    with pytest.raises(CallRemoved):
+        c.turn("hello")
+    assert c.session.state == "ended" and c.removed
 
 
 def test_forgetting_somebody_who_is_on_the_line(db_path, business, tmp_path):

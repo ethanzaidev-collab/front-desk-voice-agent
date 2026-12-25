@@ -33,9 +33,9 @@ NEEDED = [
     "silero-vad/onnx/model.onnx",
     "smart-turn/smart-turn-v3.2-cpu.onnx",
 ]
-# Voices of the Kokoro model by number. The desk uses the one its author grades highest. Voices that share a name with
-# a commercial product's voice are left out on purpose.
-VOICES = {"desk": 3, "tom": 16, "maria": 21, "stranger": 9, "owner": 14, "visitor": 2}
+# Voices of the Kokoro model by number. The desk uses the one its author grades highest. Voices named after
+# the voices of OpenAI's or Google's products (alloy, sky, kore, fenrir and so on) are left out on purpose.
+VOICES = {"desk": 3, "tom": 16, "maria": 21, "stranger": 9, "owner": 26, "visitor": 2}
 
 
 def available() -> bool:

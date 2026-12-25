@@ -77,7 +77,7 @@ Abara = "əbˈɑɹə"
 Oskar = "ˈɔskəɹ"
 Lind = "lˈɪnd"
 
-# Postcodes starting 004 are not assigned to any real place. "also" lists what speech recognition was seen to write.
+# ZIP codes starting 004 are not assigned to any real place. "also" lists what speech recognition was seen to write.
 [[areas]]
 id = "millrace"
 name = "Millrace"

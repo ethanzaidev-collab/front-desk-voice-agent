@@ -178,3 +178,18 @@ def test_every_pair_of_facts_and_literals(book):
 def test_small_talk_may_say_today_but_a_plan_may_not(book):
     assert not codes("Is there anything else you need today?", book) | codes("How can I help you today?", book)
     assert codes("Anything else? He is coming today.", book) and codes("We can send someone today.", book)
+
+
+def test_a_message_is_only_passed_on_if_it_was_taken(book):
+    for text in (
+        "Thank you. I'll pass that on.",
+        "I'll let the office know. Is there anything else I can help you with?",
+        "I will make a note of it.",
+        "I'll make sure he hears about it.",
+    ):
+        assert codes(text, book) == {"nothing_passed_on"} and not codes(text, book, done={"message"})
+    # Still on the way to taking it down, or telling the caller something.
+    assert not codes("I'll pass that on. What is your name?", book)
+    assert not codes("I'll tell you what I can do.", book) | codes("I'll let you choose.", book)
+    for text in ("I'll pass you to a colleague.", "I am going to transfer you now.", "I'm just putting you through."):
+        assert codes(text, book) == {"false_completion"} and not codes(text, book, done={"transfer"})

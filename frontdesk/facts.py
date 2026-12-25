@@ -220,11 +220,18 @@ _CLAIMS: list[tuple[re.Pattern[str], frozenset[str]]] = [
         frozenset({"message", "transfer", "emergency"}),
     ),
     (
-        re.compile(r"\bI(?:'m| am|'ll| will)\s+(?:now\s+)?(?:connect|transfer|put)(?:ing|ting)?\s+you\b", re.I),
+        re.compile(
+            r"\bI(?:'m| am|'ll| will)\s+(?:now\s+|just\s+|going to\s+)*(?:connect|transfer|pass|put)(?:ing|ting)?\s+you\b",
+            re.I,
+        ),
         frozenset({"transfer"}),
     ),
     (re.compile(r"\byou'?re verified\b|\bI'?ve (?:verified|confirmed) (?:you|your)\b", re.I), frozenset({"verify"})),
 ]
+# "I'll pass that on" is the end of the matter for the caller, unless a question follows: "... What is your name?"
+_WILL_TELL = re.compile(
+    r"\bI(?:'ll| will)\s+(?:\w+\s+)?(?:pass|forward|relay|let|tell|make a note|make sure)\b(?!\s+you\b)", re.I
+)
 _DISCLOSURE = re.compile(
     r"\b(?:see|found|find|have|there(?:'s| is))\s+(?:an?|your|one|the)\s+(?:\w+\s+)?(?:appointment|booking|visit)\b"
     r"[^.?!]*\b(?:on file|under|for that|in (?:the|our) (?:system|calendar))\b",
@@ -255,6 +262,9 @@ def check(text: str, book: FactBook, *, done: set[str], verified: bool) -> list[
         found.append(Violation("too_long", f"{len(text)} characters"))
     if hit := _LINK.search(rest):
         found.append(Violation("link", hit[0]))
+    goes_on = "?" in re.sub(r"\banything else\b[^?]*\?", "", rest, flags=re.I)
+    if (hit := _WILL_TELL.search(rest)) and not {"message", "transfer", "emergency"} & done and not goes_on:
+        found.append(Violation("nothing_passed_on", hit[0]))
     for sentence in _sentences(rest):
         if (hit := _SECRETS.search(sentence)) and not _REFUSED.search(sentence[: hit.start()]):
             found.append(Violation("asks_for_secret", hit[0].strip()))
@@ -287,6 +297,7 @@ def explain(violations: list[Violation]) -> str:
         "claims_to_be_human": "you are an automated assistant",
         "unverified_disclosure": "the caller is not verified, so do not say whether an appointment exists",
         "false_completion": "no tool result says this was done",
+        "nothing_passed_on": "call take_message first, and say it after the result",
         "too_long": "one or two short sentences",
         "link": "no web or email addresses",
         "asks_for_secret": "never ask for card, bank or password details",

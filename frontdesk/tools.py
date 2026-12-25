@@ -60,7 +60,7 @@ def specs(business: Business) -> list[ToolSpec]:
             _object(
                 [],
                 service={"type": "string", "enum": services},
-                area=_text("Area name or postcode, as the caller said it.", 60),
+                area=_text("Area name or ZIP code, as the caller said it.", 60),
                 date=_text("YYYY-MM-DD, the first day to look at.", 10),
                 part_of_day={"type": "string", "enum": list(PARTS_OF_DAY)},
                 appointment=_text("Reference such as A1 of the visit to move.", 5),

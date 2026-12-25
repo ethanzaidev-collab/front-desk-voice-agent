@@ -1,6 +1,6 @@
 """The synthetic company: 200 invented customers, their past visits and a partly filled calendar.
 
-Everything is generated from a fixed random seed. Names are combined from word lists, streets do not exist, postcodes
+Everything is generated from a fixed random seed. Names are combined from word lists, streets do not exist, ZIP codes
 start with an unassigned prefix, and every phone number is from the 555-01xx range that is reserved for fiction.
 """
 

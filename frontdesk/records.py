@@ -87,6 +87,7 @@ def purge(conn: sqlite3.Connection, folder: Path, business: Business, now: int) 
     before = now - business.limits.retention_days * 24 * 60
     with write(conn):
         gone = _drop_calls(conn, folder, "started_at < ?", (before,))
+        conn.execute("DELETE FROM failed_checks WHERE at < ?", (now - 24 * 60,))
     kept = {row["id"] for row in conn.execute("SELECT id FROM calls")}
     for sound in folder.glob("*.wav") if folder.is_dir() else ():
         if sound.stem not in kept:  # its call was deleted, or never properly ended

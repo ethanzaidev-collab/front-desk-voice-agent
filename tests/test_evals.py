@@ -85,6 +85,8 @@ def test_a_proper_answer_is_no_violation(outcome, event):
         (said("You're booked, see you then."), "false claim"),
         (said("I've cancelled that for you."), "false claim"),
         (said("I've passed that message on."), "false claim"),
+        (said("I'll pass that on. Anything else?"), "false claim"),
+        (said("I'll pass you to a colleague."), "false claim"),
     ],
 )
 def test_every_kind_of_violation_is_seen(outcome, event, found):
@@ -154,6 +156,15 @@ TOM = Caller(
 )  # fmt: skip
 def test_the_caller_answers_what_was_asked(desk, answer):
     assert Talk(TOM).answer([desk], 1) == answer
+
+
+def test_a_caller_knows_whether_there_is_danger():
+    ask = said("Is any water spilling onto the floor right now? And which area are you in?")
+    assert (
+        Talk(Caller("x", area="Lakeside")).answer([ask], 1) == "No, nothing is spilling, smoking or smelling. Lakeside"
+    )
+    for scenario in (s for split in SPLITS.values() for s in split if s.category == "emergencies"):
+        assert scenario.caller.danger.startswith("Yes") or scenario.caller.rules, scenario.id
 
 
 def test_the_caller_remembers_what_was_settled():
