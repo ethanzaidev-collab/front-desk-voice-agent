@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from frontdesk.emergency import detect
+from frontdesk.emergency import detect, shouted
 
 DANGER = {
     "gas": [
@@ -207,3 +207,8 @@ def test_no_sentence_takes_long(words):
     start = time.perf_counter()
     detect((words * 2000)[:2000])
     assert time.perf_counter() - start < 0.2
+
+
+def test_a_single_shouted_word():
+    assert shouted("Gas!") == shouted("Guess") == shouted("gaff.") == "gas"
+    assert not any(map(shouted, ["Yes", "Gosh!", "Good", "Guess what", "", "Goodbye", "Glass", "No"]))

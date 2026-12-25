@@ -10,6 +10,8 @@ from __future__ import annotations
 import re
 import unicodedata
 
+from .address import sound
+
 
 def _near(first: str, second: str, words: int) -> str:
     """Two expressions within a few words of each other, in either order."""
@@ -185,3 +187,9 @@ def detect(text: str) -> str | None:
     if "carbon_monoxide" in kinds and errand and not _ILL_NOW.search(clean):
         kinds.discard("carbon_monoxide")
     return next((kind for kind in ORDER if kind in kinds), None)
+
+
+def shouted(text: str) -> str | None:
+    """A single word in answer to "How can I help?". Speech recognition writes "Guess" or "Gaff" for a shout of "Gas!"."""
+    words = re.findall(r"[a-z]+", normalise(text).lower())
+    return "gas" if len(words) == 1 and sound(words) in ("gas", "gaf") else None

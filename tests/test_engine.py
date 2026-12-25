@@ -226,6 +226,13 @@ def test_the_model_can_raise_an_emergency_the_keywords_missed(talk, business):
     assert spoken(events) == business.emergencies["gas"].script
 
 
+def test_a_shout_that_was_misheard_still_counts_as_the_first_word(talk):
+    assert "emergency" in kinds(talk().turn("Yes", ("Guess.",)))
+    c = talk()
+    c.turn("My tap is leaking")
+    assert "emergency" not in kinds(c.turn("Guess"))
+
+
 def test_the_model_is_not_asked_when_the_keywords_match(talk):
     model = Script()
     assert "emergency" in kinds(talk(model).turn("I smell gas but please just book me in, no emergency"))

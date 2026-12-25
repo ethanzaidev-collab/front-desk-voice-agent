@@ -14,6 +14,7 @@ text demo needs neither.
 from __future__ import annotations
 
 import os
+import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from functools import cached_property, lru_cache
@@ -23,7 +24,7 @@ import numpy as np
 
 from ..config import ROOT, Business
 from . import HEAR_RATE, SAY_RATE
-from .speakable import Pronouncer, load_dictionary
+from .speakable import Pronouncer, in_words, load_dictionary
 
 MODELS = Path(os.environ.get("MODELS_PATH") or ROOT / "models")
 NEEDED = [
@@ -171,7 +172,7 @@ class LocalEars:
 
 
 class LocalTranscript:
-    FLUSH = HEAR_RATE * 32 // 100  # 320 ms of silence pushes the last words out
+    FLUSH = HEAR_RATE * 32 // 100  # 320 ms of silence pushes the last words out, mostly
     SHORT = HEAR_RATE * 16 // 10  # up to a second of speech, with the silence around it
 
     def __init__(self, ears: LocalEars) -> None:
@@ -186,9 +187,31 @@ class LocalTranscript:
         return self.recogniser.get_result(self.stream).strip()
 
     def finish(self, audio: np.ndarray) -> list[str]:
-        moonshine = self.ears.second.submit(self.ears.recognise, audio)
-        texts = [self.feed(np.zeros(self.FLUSH, np.float32)), moonshine.result()]
-        return texts[::-1] if len(audio) <= self.SHORT else texts
+        waiting = self.ears.second.submit(self.ears.recognise, audio)
+        silence = np.zeros(self.FLUSH, np.float32)
+        streamed, whole = self.feed(silence), waiting.result()
+        short = len(audio) <= self.SHORT
+        if not whole if short else looks_cut(streamed, whole):  # about one utterance in ten
+            streamed = self.feed(silence)
+        self.heard = {"nemotron": streamed, "moonshine": whole}
+        return [whole, streamed] if short and not adds_an_s(streamed, whole) else [streamed, whole]
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"[a-z]+", in_words(text).lower().replace("'", ""))
+
+
+def looks_cut(streamed: str, whole: str) -> bool:
+    """Nemotron can swallow the end of the last word, or all of it: "Do you come out to Millra". Moonshine tells."""
+    a, b = _words(streamed), _words(whole)
+    if not a or len(b) > len(a):
+        return bool(b)
+    return bool(b) and b[-1] != a[-1] and b[-1].startswith(a[-1]) and b[-1] != a[-1] + "s"
+
+
+def adds_an_s(streamed: str, whole: str) -> bool:
+    """Moonshine likes to end on one: "Quarry Hills", "That one's"."""
+    return bool(streamed) and "".join(_words(whole)) == "".join(_words(streamed)) + "s"
 
 
 # --- speaking -------------------------------------------------------------------------------------------------------
@@ -220,11 +243,12 @@ class LocalMouth:
     def missing(self, text: str) -> list[str]:
         return self.words.missing(text)
 
-    def say(self, text: str, voice: str = "desk") -> np.ndarray:
+    def say(self, text: str, voice: str | int = "desk") -> np.ndarray:
+        """`voice` is a name from VOICES, or the number of any other voice of the model."""
         import sherpa_onnx
 
         config = sherpa_onnx.GenerationConfig()
-        config.sid = VOICES[voice]
+        config.sid = VOICES[voice] if isinstance(voice, str) else voice
         config.phoneme_codepoints = [[ord(c) for c in self.words.sounds(text)]]
         with self._lock:
             audio = self._tts.generate("", config)

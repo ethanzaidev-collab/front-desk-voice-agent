@@ -102,9 +102,9 @@ class Conversation:
         self._emit("caller", text=said)
         s.history.append({"role": "caller", "text": said})
 
-        if kind := next(
-            filter(None, map(emergency.detect, (said, *also_heard))), None
-        ):  # before any limit: nobody runs out of turns with a gas leak
+        heard = (said, *also_heard)
+        kinds = [emergency.detect(text) or (s.turn == 1 and emergency.shouted(text)) for text in heard]
+        if kind := next(filter(None, kinds), None):  # before any limit: nobody runs out of turns with a gas leak
             self._emergency(kind, "keywords", said)
         elif self._over_limit():
             self._stop(LIMIT_OPEN, LIMIT_CLOSED)

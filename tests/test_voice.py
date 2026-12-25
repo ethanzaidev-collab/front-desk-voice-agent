@@ -9,6 +9,7 @@ import json
 import re
 import threading
 import wave
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pytest
@@ -20,7 +21,7 @@ from frontdesk.offline import OfflineModel
 from frontdesk.records import path_of
 from frontdesk.session import Session
 from frontdesk.times import say_day, say_money, say_time
-from frontdesk.voice import HEAR_RATE, SAY_RATE
+from frontdesk.voice import HEAR_RATE, SAY_RATE, local
 from frontdesk.voice.call import VoiceCall, characters_heard, only_nodding
 from frontdesk.voice.listener import Listener
 from frontdesk.voice.recording import Recording
@@ -570,3 +571,47 @@ def test_recording_names_cannot_leave_the_folder(tmp_path):
     for name in ("../x", "a/b", "", "a.b"):
         with pytest.raises(ValueError):
             path_of(tmp_path, name)
+
+
+@pytest.mark.parametrize(
+    ("streamed", "whole", "cut"),
+    [
+        ("Do you come out to Millra", "Do you come out to Mill Race?", True),
+        ("The second one", "The second one, please.", True),
+        ("Sixty three Heron", "63, heron walk.", True),
+        ("I live in Lakes", "I live in Lakeside.", True),
+        ("", "Fire.", True),
+        ("Tomorrow would be fine", "Tomorrow would be fine.", False),
+        ("My sink is blocked", "My sink is locked.", False),
+        ("Sixty three Heron Walk", "63 Heron walk.", False),
+        ("On Monday morning", "On Monday mornings.", False),
+        ("The heating is out", "The heating's out", False),
+        ("Hello", "", False),
+        ("", "", False),
+    ],
+)
+def test_a_swallowed_ending_is_noticed(streamed, whole, cut):
+    assert local.looks_cut(streamed, whole) is cut
+
+
+def test_the_two_recognisers_share_the_work():
+    """Who is believed: the whole-utterance one for a few words, the streaming one for sentences."""
+
+    class Ears:
+        _streaming = type("R", (), {"create_stream": lambda self: None})()
+        second = ThreadPoolExecutor(1)
+
+        def __init__(self, whole):
+            self.recognise = lambda audio: whole
+
+    def finish(seconds, streams, whole):
+        transcript = local.LocalTranscript(Ears(whole))
+        rest = iter(streams)
+        transcript.feed = lambda audio: next(rest)
+        return transcript.finish(np.zeros(int(16_000 * seconds), np.float32))
+
+    assert finish(1, ["No"], "Yes.")[0] == "Yes."
+    assert finish(3, ["My sink is blocked"], "My sink is locked.")[0] == "My sink is blocked"
+    assert finish(1, ["", "Okay"], "")[1] == "Okay"  # a second push, because nothing was heard
+    assert finish(3, ["I am in Mill", "I am in Millrace"], "I am in Millrace.")[0] == "I am in Millrace"
+    assert finish(1, ["Quarry Hill"], "Quarry Hills.")[0] == "Quarry Hill"

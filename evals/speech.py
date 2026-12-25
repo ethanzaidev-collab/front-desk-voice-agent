@@ -4,8 +4,9 @@
     python -m evals.speech --lines dev
 
 Every line is spoken by five synthetic voices and heard in three ways: clean, over background talk 15 dB below the
-voice, and as a phone call (300 to 3400 Hz, 8 kHz, mu-law). The rules in voice/local.py were chosen with lines_dev.txt;
-lines_test.txt was written afterwards. Synthetic voices are clearer than people, so real callers will do worse.
+voice, and as a phone call (300 to 3400 Hz, 8 kHz, mu-law). The rules in voice/local.py were chosen with lines_dev.txt
+and the voices of the demo. lines_test.txt was written afterwards and is spoken by five other voices. Synthetic voices
+are clearer than people, so real callers will do worse.
 """
 
 from __future__ import annotations
@@ -20,23 +21,27 @@ from pathlib import Path
 
 import numpy as np
 
+from frontdesk import emergency
 from frontdesk.address import resolve
 from frontdesk.config import load_business
 from frontdesk.voice import HEAR_RATE, SAY_RATE
-from frontdesk.voice.local import VOICES, LocalEars, LocalMouth, LocalTranscript
+from frontdesk.voice.local import VOICES, LocalEars, LocalMouth
 from frontdesk.voice.speakable import in_words
 
 from .caller import resample, trim
 
 HERE = Path(__file__).parent
-CALLERS = [voice for voice in VOICES if voice != "desk"]
+CALLERS: dict[str, list[str | int]] = {
+    "dev": [voice for voice in VOICES if voice != "desk"],
+    "test": [22, 15, 27, 4, 13],  # isabella, liam, lewis, jessica and eric in the list of the Kokoro model
+}
 ENGINES = ("both, as in the app", "nemotron", "moonshine")
 
 
 def bare(text: str) -> list[str]:
     """Words only, numbers written out, so that "14" and "fourteen" are the same."""
     text = re.sub(r"(?<=\d)[-,](?=\d)|-", " ", in_words(text).lower().replace("'", ""))
-    return re.findall(r"[a-z]+", text)
+    return ["okay" if word == "ok" else word for word in re.findall(r"[a-z]+", text)]
 
 
 def errors(said: list[str], heard: list[str]) -> int:
@@ -82,8 +87,7 @@ def listen(ears: LocalEars, voice: np.ndarray) -> dict[str, str]:
     for i in range(0, len(audio), 1600):
         transcript.feed(audio[i : i + 1600])
     first, second = transcript.finish(audio)
-    nemotron, moonshine = (second, first) if len(audio) <= LocalTranscript.SHORT else (first, second)
-    return dict(zip(ENGINES, (first or second, nemotron, moonshine), strict=True))
+    return dict(zip(ENGINES, (first or second, *transcript.heard.values()), strict=True))
 
 
 def main() -> None:
@@ -97,7 +101,10 @@ def main() -> None:
     addresses = [f"{rng.randint(1, 199)} {street}" for street in business.streets for _ in range(2)]
 
     def record(texts: list[str]) -> list[tuple[str, np.ndarray]]:
-        return [(text, trim(resample(mouth.say(text, voice), SAY_RATE))) for text in texts for voice in CALLERS]
+        assert not (unknown := [word for text in texts for word in mouth.missing(text)]), unknown
+        return [
+            (text, trim(resample(mouth.say(text, voice), SAY_RATE))) for text in texts for voice in CALLERS[args.lines]
+        ]
 
     spoken, given = record(lines), record(addresses)
     conditions = {
@@ -123,6 +130,9 @@ def main() -> None:
                         f"{kind} errors": wrong,
                     }
                 )
+            if emergency.detect(text):
+                noticed = any(emergency.detect(words) or emergency.shouted(words) for words in heard.values())
+                counts[ENGINES[0]].update({f"{kind} dangers": 1, f"{kind} dangers noticed": noticed})
             if "".join(said) != "".join(bare(heard[ENGINES[0]])):
                 misheard.append([text, *heard.values()])
         for text, voice in given:
