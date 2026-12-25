@@ -170,7 +170,7 @@ pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-854 tests, run on every push with Python 3.11 and 3.13. They use a scripted stand-in for the model and need no key and no speech models. The answers from the blind run are replayed as well: a changed prompt or tool makes that fail until the calls are played again. Among other things the tests compare every start time in a two-week calendar with a second, separately written set of rules, let twenty callers fight for one slot, put an obedient model behind hostile callers to see that nothing changes and nothing leaks, and search the raw database file for traces of a deleted customer.
+854 tests, run on every push with Python 3.11 and 3.13. They use a scripted stand-in for the model and need no key. One of them needs the speech models and is skipped without them. The answers from the blind run are replayed as well: a changed prompt or tool makes that fail until the calls are played again. Among other things the tests compare every start time in a two-week calendar with a second, separately written set of rules, let twenty callers fight for one slot, put an obedient model behind hostile callers to see that nothing changes and nothing leaks, and search the raw database file for traces of a deleted customer.
 
 ## Known limits
 
