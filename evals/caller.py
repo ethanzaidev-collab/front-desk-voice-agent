@@ -76,13 +76,14 @@ async def ring(
         now = time.perf_counter
         playing: list[tuple[int, float]] = []  # sentence, when it will have been played
         ends = began = now()
+        bridge = 0.0  # when the words that filled a silence will have been played
         waiting: Turn | None = None
         last_sound = started_talking = 0.0
         over = asyncio.Event()
         spoke = False
 
         async def listen() -> None:
-            nonlocal ends, began, waiting, spoke
+            nonlocal ends, began, bridge, waiting, spoke
             try:
                 async for message in socket:
                     if isinstance(message, bytes):
@@ -93,15 +94,15 @@ async def ring(
                             result.call = data["call"]
                         case "speech":
                             spoke = True
-                            if ends < now():
-                                began = now()
-                            ends = max(ends, now()) + data["ms"] / 1000
+                            heard_at = max(ends, now())  # after what bridged the silence, if anything
+                            if ends < now() or ends == bridge:
+                                began = heard_at  # the first sentence of an answer
+                            ends = heard_at + data["ms"] / 1000
                             playing.append((data["id"], ends))
                             if waiting and waiting.delay_ms is None:
-                                heard_at = ends - data["ms"] / 1000  # after what bridged the silence, if anything
                                 waiting.delay_ms = (heard_at - last_sound) * 1000
                         case "hold":  # bridges a silence: it is played, but it is not the answer
-                            ends = max(ends, now()) + data["ms"] / 1000
+                            ends = bridge = max(ends, now()) + data["ms"] / 1000
                             playing.append((data["id"], ends))
                         case "stop":
                             result.stops.append((now() - started_talking) * 1000)

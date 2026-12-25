@@ -41,7 +41,7 @@ The model holds the conversation. Code decides what is true and what may happen.
 
 - **Hearing.** Silero VAD finds speech, Smart Turn decides whether the caller has finished or is only pausing, and two recognisers listen: Nemotron Speech Streaming 0.6B writes along while they speak, Moonshine Base hears the finished utterance. Nemotron is better at sentences but often misses a single word, such as "No" or a shout of "Fire!". So Moonshine decides short answers, and emergency words are looked for in both.
 - **Speaking.** Kokoro 82M, sentence by sentence. The speech library leaves out words it has no sounds for, without an error: "$89" and "2 PM" would simply be missing. So numbers, prices, dates and references are written out first, and a sentence with an unknown word is not spoken but rephrased.
-- **Waiting.** A real model needs seconds, and more of them when it has to look something up. After a while the desk says "Let me look at the calendar." or "One moment, please." Code says that, once per answer, and never over a caller who is talking. The page shows what was said and looked up as it happens, not when the answer is there.
+- **Waiting.** A real model needs seconds, and more of them when it has to look something up. After a while the desk says "Let me look at the calendar." or "One moment, please." Code says that, once per answer. It does not begin while the caller is talking, and it stops when they start. The page shows what was said and looked up as it happens, not when the answer is there.
 - **Knowing what was heard.** The browser reports how much of each sentence was played, Twilio reports the text up to the interruption. Only facts in that part count as said.
 - **Phone calls.** `frontdesk/telephony.py` connects a Twilio number through ConversationRelay, which does the hearing and speaking and exchanges text with us. It is written from Twilio's public documentation and tested against the documented messages. **It has not been run against the real service**, and no number was ever called. To use it, set `TWILIO_AUTH_TOKEN` and `PUBLIC_URL` and point the number's voice webhook at `/twilio/voice`.
 
@@ -71,6 +71,13 @@ The model is treated as somebody who may be wrong or talked round. What must hol
 - After nine wrong phone numbers typed into the web chat, no web visitor could prove who they are for the rest of the day.
 - An address typed into the chat was silently changed to a street that sounds alike.
 - "I smell gas", said while the model was still thinking, had to wait for the model to finish.
+
+**A third review** read everything that had changed since, most of it written after a real model had answered for the first time. It found seven more:
+
+- A visit that was booked and then cancelled could not be booked again at the same time: the time counted as one the caller had turned down.
+- If the caller began to speak during the desk's last word, the next answer was played at a quarter of the volume. The voice had been turned down for them and was never turned up again.
+- "Let me look at the calendar." was said to its end over a caller who had started talking.
+- Four less likely ones: an offer that had run out was not made again, an interruption could overtake a sentence on a slow connection, one failed write could cost every later answer of a call, and the caller used for the measurements could report too much as heard.
 
 **Do the tests notice?** In each round the checks were broken on purpose, one at a time, to see whether a test fails. Every gap found that way got a test. The few changes that still go unnoticed make no difference to what the app does.
 
@@ -170,7 +177,7 @@ pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-854 tests, run on every push with Python 3.11 and 3.13. They use a scripted stand-in for the model and need no key. One of them needs the speech models and is skipped without them. The answers from the blind run are replayed as well: a changed prompt or tool makes that fail until the calls are played again. Among other things the tests compare every start time in a two-week calendar with a second, separately written set of rules, let twenty callers fight for one slot, put an obedient model behind hostile callers to see that nothing changes and nothing leaks, and search the raw database file for traces of a deleted customer.
+More than 850 tests, run on every push with Python 3.11 and 3.13. They use a scripted stand-in for the model and need no key. One of them needs the speech models and is skipped without them. The answers from the blind run are replayed as well: a changed prompt or tool makes that fail until the calls are played again. Among other things the tests compare every start time in a two-week calendar with a second, separately written set of rules, let twenty callers fight for one slot, put an obedient model behind hostile callers to see that nothing changes and nothing leaks, and search the raw database file for traces of a deleted customer.
 
 ## Known limits
 
@@ -232,7 +239,7 @@ frontdesk/
   server.py            the web server
 web/                   the page (React, TypeScript); built into web/dist
 evals/                 test calls, scripted callers, the judge, raw answers, measurements
-tests/                 854 tests
+tests/                 more than 850 tests
 tools/demo/            films the running app
 docs/                  the demo video, pictures, how it was recorded
 ```

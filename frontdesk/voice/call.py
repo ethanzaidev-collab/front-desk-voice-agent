@@ -125,7 +125,8 @@ class VoiceCall:
         self._holding = holding or {}  # the words of HOLDING, spoken in advance
         self._may_hold = False  # an answer is being worked out, and nothing was said to bridge the silence yet
         self._hold_until = 0.0
-        self._pair = asyncio.Lock()  # audio follows its announcement at once
+        self._ducked = False  # the client has turned the desk's voice down, because the caller began to speak
+        self._pair = asyncio.Lock()  # audio follows its announcement at once, and nothing comes between the two
         self._loop: asyncio.AbstractEventLoop | None = None
         self._floor = asyncio.Event()  # set while the caller is not talking
         self._floor.set()
@@ -227,18 +228,25 @@ class VoiceCall:
             self._floor.set()
             self._silence_began = time.perf_counter() - (heard.silence_ms + heard.recognised_ms) / 1000
         if self.conversation.session.state != "active" or (self._speaking and not self._interruptible):
+            if heard.type == "end":
+                await self._duck(False)  # the last words of a call are not said quietly either
             return  # a safety text is said to the end
         if heard.type == "start":
-            if self._speaking:
-                await self.send_json({"type": "duck"})
+            if self._speaking or self._bridging():
+                await self._duck(True)
         elif heard.type == "words":
             await self.send_json({"type": "caption", "text": heard.text})
-            if self._speaking and (not only_nodding(heard.text, unfinished=True) or heard.speech_ms > CUTS_IN_AFTER_MS):
+            if only_nodding(heard.text, unfinished=True) and heard.speech_ms <= CUTS_IN_AFTER_MS:
+                pass
+            elif self._speaking:
                 await self._cut()
                 self._cut_off = True
+            elif self._bridging():
+                await self._stop_playing()  # the answer that is being worked out waits until they have finished
         elif heard.text and not (self._answering and only_nodding(heard.text)):
             self.conversation.overheard(heard.text, *heard.others)
             await self._cut()
+            await self._duck(False)
             await self.send_json({"type": "caption", "text": ""})
             self._spawn(self._respond(self.conversation.turn, heard))
         elif self._cut_off and not heard.text:
@@ -248,13 +256,27 @@ class VoiceCall:
             if heard.text and self._speaking:
                 self._nod = (time.perf_counter(), heard)
             await self.send_json({"type": "caption", "text": ""})
-            await self.send_json({"type": "unduck"})
+            await self._duck(False)
+
+    def _bridging(self) -> bool:
+        """The words that fill a silence are being played."""
+        return time.perf_counter() < self._hold_until
+
+    async def _duck(self, down: bool) -> None:
+        """Turn the desk's voice down while the caller may be starting to speak, and up again afterwards.
+
+        It has to come up again whatever happens next. The desk may have finished its sentence in the meantime, and
+        then nothing is stopped: without this, the next answer would be played at a quarter of the volume.
+        """
+        if down != self._ducked:
+            self._ducked = down
+            await self.send_json({"type": "duck" if down else "unduck"})
 
     async def _cut(self) -> None:
         """Stop talking, and find out how much was heard."""
         self._answer += 1
         if not self._speaking:
-            if time.perf_counter() < self._hold_until:
+            if self._bridging():
                 await self._stop_playing()
             return
         self._speaking = self._answering = False  # from here on "okay" is an answer again
@@ -264,7 +286,9 @@ class VoiceCall:
 
     async def _stop_playing(self) -> None:
         self._hold_until = 0.0
-        await self.send_json({"type": "stop"})
+        async with self._pair:  # a sentence that is being sent arrives whole first, and is stopped with the rest
+            self._ducked = False  # the client turns the sound up again when it stops
+            await self.send_json({"type": "stop"})
         if self.recording:
             self.recording.cut(self.conversation.elapsed_ms())
 
@@ -273,7 +297,10 @@ class VoiceCall:
             number, ms = await asyncio.wait_for(stopped, 1.0)
         except TimeoutError:
             number, ms = 0, 0.0  # no answer: assume that nothing was heard
-        await self._think(self.conversation.played, characters_heard(sent, number, ms))
+        try:
+            await self._think(self.conversation.played, characters_heard(sent, number, ms))
+        except Exception:  # the next turn then takes it that nothing was heard. Later answers do not depend on this
+            log.exception("what the caller heard could not be noted")
 
     # --- out ---------------------------------------------------------------------------------------------------
 

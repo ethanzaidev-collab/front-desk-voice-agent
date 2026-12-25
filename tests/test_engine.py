@@ -477,3 +477,31 @@ def test_what_was_not_heard_is_reported_with_the_next_turn(talk):
     c.session.confirms_playback = True
     c.turn("a")
     assert kinds(c.turn("b")) == ["interrupted", "caller", "agent"]
+
+
+# --- found in the third review ---------------------------------------------------------------------------------------
+
+FIND = {"service": "leak_repair", "area": "Millrace"}
+
+
+def offered(c) -> list[int]:
+    """Ask for times again, a turn later, and say where they start."""
+    c.session.turn += 1
+    slots = c.desk.run("find_slots", FIND).result["slots"]
+    return [c.session.facts.facts[slot["ref"]].data["opening"].start for slot in slots]
+
+
+def test_a_time_that_was_booked_and_called_off_can_be_had_again(talk):
+    """It counted as a time the caller had turned down, so it was never offered again, and the old offer was void."""
+    c = booked_and_cancelled(talk)
+    assert c.session.facts.facts["S1"].data["opening"].start in offered(c)
+
+
+def test_an_offer_that_ran_out_is_made_again(talk, clock, business):
+    c = talk(Script(use("find_slots", **FIND), "I have {S1} or {S2}."))
+    c.turn("a leak in Millrace")
+    first, second = (c.session.facts.facts[ref].data["opening"].start for ref in ("S1", "S2"))
+    assert not {first, second} & set(offered(c))  # asked again at once, the caller wants other times
+    clock.advance(minutes=business.booking.offer_ttl_minutes + 1)
+    assert c.desk.run("book_slot", {"slot": "S1", **BOOKING}).result == {"status": "offer_expired"}
+    assert first in offered(c)

@@ -351,11 +351,19 @@ class Desk:
         return Outcome(result)
 
     def _declined(self, wanted: tuple) -> set[int]:
-        """Times the caller has already heard in answer to the same question. Asked again, they want others."""
+        """Times the caller has heard in answer to the same question and could still take. Asked again, they want
+        others. An offer that has run out, or one that was booked and called off, cannot be taken any more: that time
+        has to be offered again, or the caller could never have it.
+        """
+        now = to_minutes(self.session.clock.now())
         return {
             fact.data["opening"].start
             for fact in self.session.facts.facts.values()
-            if fact.kind == "slot" and fact.data["wanted"] == wanted and self._heard(fact)
+            if fact.kind == "slot"
+            and fact.data["wanted"] == wanted
+            and self._heard(fact)
+            and fact.data["expires"] >= now
+            and "booked" not in fact.data
         }
 
     def _note(self, label: str, row: sqlite3.Row) -> None:

@@ -7,6 +7,7 @@ import asyncio
 import inspect
 import json
 import re
+import sqlite3
 import threading
 import time
 import wave
@@ -308,6 +309,7 @@ def test_a_whole_booking_by_voice(ring, conn):
     assert row["address"] == "14 Kettle Lane"
     timings = client.events("timing")
     assert len(timings) == len(lines) and all(t["total"] >= t["waiting"] >= 200 for t in timings)
+    assert not {"duck", "unduck", "stop"} & set(client.types())  # nobody talked over anybody
 
 
 def test_a_time_that_was_cut_off_was_not_offered(ring, conn):
@@ -880,3 +882,130 @@ def test_the_client_hears_of_things_when_they_happen(ring):
     _, client = ring(scenario, FakeEars("leak in Millrace"), Slow((0, SLOTS), (0.6, OFFER)))
     sent = [e["type"] for e in client.events()]
     assert [sent.count(kind) for kind in ("caller", "tool", "timing")] == [1, 1, 1] and sent.count("agent") == 2
+
+
+# --- found in the third review ---------------------------------------------------------------------------------------
+
+
+def test_stop_never_comes_between_a_sentence_and_its_sound(ring):
+    """With a full send buffer the caller's interruption overtook the sound, and the page played it after the stop."""
+
+    async def scenario(call, client):
+        order, to_client = [], call.send_json
+
+        async def json(message):
+            order.append(message["type"])
+            await to_client(message)
+            if message["type"] == "speech":
+                await asyncio.sleep(0.25)  # the buffer is full, and the caller cuts in right now
+
+        async def audio(data):
+            order.append("sound")
+
+        call.send_json, call.send_audio = json, audio
+        client.plays = False
+        await speak(call)
+        while "speech" not in order:
+            await asyncio.sleep(0.005)
+        await speak(call, ms=500, silence=300)
+        await rest(call)
+        wire = [kind for kind in order if kind in ("speech", "sound", "stop")]
+        assert "stop" in wire and all(wire[at + 1] == "sound" for at, kind in enumerate(wire) if kind == "speech"), wire
+
+    ring(scenario, FakeEars("a leak in Millrace", "no wait a moment please"))
+
+
+def test_one_lost_report_does_not_cost_every_later_answer(ring):
+    """What the caller heard could not be stored once. Every answer after that waited for it, failed, and was lost."""
+
+    async def scenario(call, client):
+        client.plays = False
+        await speak(call)
+        await rest(call)
+        played, failed = call.conversation.played, []
+
+        def locked(upto=None):
+            if not failed:
+                failed.append(True)
+                raise sqlite3.OperationalError("database is locked")
+            return played(upto)
+
+        call.conversation.played = locked
+        await speak(call, ms=500, silence=0)  # cuts in
+        await speak(call, ms=100)
+        await rest(call)
+        for _ in range(2):
+            before = len(client.speech)
+            await speak(call)
+            await rest(call)
+            assert failed and len(client.speech) > before
+
+    model = Script(SLOTS, "I have {S1} or {S2}.", "Which day then?", "Which day suits you?", "Fine.")
+    ring(scenario, FakeEars("a leak in Millrace", "no another day", "thursday", "in the morning"), model)
+
+
+def test_the_bridge_stops_when_the_caller_starts_to_talk(ring, impatient):
+    """It went on to its end over the caller's words: nothing counted as an interruption while no answer was said."""
+
+    async def scenario(call, client):
+        await speak(call)
+        while "hold" not in client.types():
+            await asyncio.sleep(0.01)
+        talking = sound(900)  # and they are not finished
+        for i in range(0, len(talking), 1600):
+            await call.audio((talking[i : i + 1600] * 32767).astype("<i2").tobytes())
+        after = client.types()[client.types().index("hold") :]
+        assert after.index("duck") < after.index("stop") and "speech" not in after
+        await speak(call, 100)
+        await rest(call)
+        assert plain(client.events("agent")[-1]["segments"]) == "Which day?"
+
+    assert len(AT_THE_CALENDAR) * 0.05 > 1.2  # the bridge is still being said when the caller's words are known
+    model = Slow((0, SLOTS), (1.5, OFFER), (0, "Which day?"))
+    ears = FakeEars("leak in Millrace", "actually can you do thursday instead")
+    ring(scenario, ears, model, plays=False, ahead=True)
+
+
+def test_the_next_answer_is_not_said_quietly(ring):
+    """The caller begins while the desk says its last word. The sound was turned down for that, and stayed down."""
+
+    async def scenario(call, client):
+        client.plays = False
+        await speak(call)
+        await rest(call)
+        while "duck" not in client.types():  # the caller begins...
+            await call.audio((sound(40) * 32767).astype("<i2").tobytes())
+        assert "stop" not in client.types()
+        await call.message({"type": "done", "id": client.speech[-1]["id"]})  # ...and the desk has just finished
+        await speak(call, ms=700)
+        await rest(call)
+        volume = [kind for kind in client.types() if kind in ("duck", "unduck", "stop", "speech")]
+        assert volume[-3:] == ["duck", "unduck", "speech"], volume
+
+    model = Script(SLOTS, "I have {S1} or {S2}.", "Fine, which day then?")
+    ring(scenario, FakeEars("a leak in Millrace", "oh and the heating is off as well"), model)
+
+
+def test_the_voice_is_turned_down_again_at_the_next_interruption(ring):
+    async def scenario(call, client):
+        for _ in range(2):
+            await cut_in(call, client)
+        volume = [kind for kind in client.types() if kind in ("duck", "unduck", "stop")]
+        assert volume == ["duck", "stop"] * 3, volume  # each time the caller talks over an answer
+
+    model = Script(SLOTS, "I have {S1} or {S2}.", "Which day then?", "Which day suits you, and at what time?", "Fine.")
+    ring(scenario, FakeEars("a leak in Millrace", "no another day", "thursday", "no wait a moment"), model)
+
+
+def test_the_last_words_of_a_call_are_not_said_quietly(ring):
+    async def scenario(call, client):
+        client.plays = False
+        await speak(call)
+        await rest(call)
+        while "duck" not in client.types():
+            await call.audio((sound(40) * 32767).astype("<i2").tobytes())
+        call.conversation.session.state = "transferred"  # an answer that was still being worked out handed over
+        await speak(call, ms=300)
+        assert [kind for kind in client.types() if kind in ("duck", "unduck", "stop")] == ["duck", "unduck"]
+
+    ring(scenario, FakeEars("a leak in Millrace", "oh well then"), Script(SLOTS, "I have {S1} or {S2}."))
