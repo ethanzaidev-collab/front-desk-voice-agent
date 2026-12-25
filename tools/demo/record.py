@@ -21,7 +21,7 @@ OUT = Path(sys.argv[1])
 (OUT / "frames").mkdir(parents=True, exist_ok=True)
 LAYOUT_ONLY = "--layout" in sys.argv
 RESULTS = Path(__file__).parents[2] / "evals" / "results" / "calls_test.json"
-MODELS = {"claude-haiku-5-5": "Claude Haiku 5.5", "gpt-5.4-mini": "GPT-5.4 mini"}
+MODELS = {"claude-haiku-5-5": "Claude Haiku 5.5", "gpt-5.4-mini": "GPT-5.4 mini", "gpt-6.2-sol": "GPT-6.2 Sol"}
 
 BAR = 52  # height of the caption bar in CSS pixels; the picture is 1.25 times as large
 STYLE = f"""
@@ -131,7 +131,9 @@ async def main() -> None:
         page.on("pageerror", lambda error: print("page error:", error))
         await page.request.post(URL + "api/demo/reset")
         desk = await (await page.request.get(URL + "api/desk")).json()
-        model = MODELS.get(desk["model"].split("/")[-1], desk["model"])
+        model = MODELS.get(desk["model"], desk["model"])
+        if via := os.environ.get("DEMO_VIA"):  # for example: through a ChatGPT plan
+            model += f", {via}"
         titles = {scene["id"]: scene["title"] for scene in desk["scenes"]}
         await page.goto(URL, wait_until="networkidle")
         await page.locator(".visit").first.wait_for()
