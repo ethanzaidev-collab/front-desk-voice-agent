@@ -329,6 +329,11 @@ class Desk:
         result["slots"] = [self._slot(opening, service, area_id, moving) for opening in found.openings]
         return Outcome(result)
 
+    def _note(self, label: str, row: sqlite3.Row) -> None:
+        when = self._when(row["start_min"])
+        who = self.business.technicians[row["technician_id"]].name
+        self.session.details.append((label, f"{when['day']} at {when['time']}, {who}"))
+
     def _agreed_slot(self, ref: str, moving: int | None) -> Fact:
         fact = self.session.facts.get(ref, "slot")
         if fact is None or fact.data["moving"] != moving:
@@ -378,6 +383,8 @@ class Desk:
         )
         fact.data["booked"] = row["id"]
         self.session.done.add("book")
+        self._note("Booked", row)
+        self.session.details.append(("Reference", row["reference"]))
         return Outcome(self._booked(row, "booked"))
 
     def _contact(self, name: str, phone: str, area_id: str, address: str) -> int:
@@ -441,6 +448,8 @@ class Desk:
             row["id"], self.session.customer_id, opening.technician_id, opening.start, self.session.call_id
         )
         self.session.done.add("move")
+        self._note("Moved from", row)
+        self._note("Moved to", moved)
         return Outcome(self._booked(moved, "moved"))
 
     def _cancel_appointment(self, appointment: str) -> Outcome:
@@ -449,6 +458,7 @@ class Desk:
             raise BookingError("not_read_back_yet")
         self.scheduler.cancel(row["id"], self.session.customer_id)
         self.session.done.add("cancel")
+        self._note("Cancelled", row)
         return Outcome({"status": "cancelled"})
 
     # --- people ------------------------------------------------------------------------------------------------
@@ -469,6 +479,8 @@ class Desk:
                     (*same, number, warning, to_minutes(self.session.clock.now())),
                 )
         self.session.done.add("message")
+        if ("Message from", name.strip()) not in self.session.details:
+            self.session.details.append(("Message from", name.strip()))
         return Outcome({"status": "recorded"})
 
     def _transfer_to_human(self, reason: str) -> Outcome:

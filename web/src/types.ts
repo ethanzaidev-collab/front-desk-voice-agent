@@ -3,6 +3,8 @@ export type Target =
   | { type: "price"; id: string }
   | { type: "hours" };
 
+export type BoardTarget = Extract<Target, { type: "board" }>;
+
 export interface Segment {
   text: string;
   ref?: string;
@@ -13,11 +15,11 @@ export interface Segment {
 export type CallEvent =
   | { type: "caller"; text: string }
   | { type: "agent"; segments: Segment[]; source: "model" | "system" }
-  | { type: "tool"; name: string; args: Record<string, string>; result: Record<string, unknown> }
+  | { type: "tool"; name: string; args: Record<string, string>; result: Record<string, unknown>; ms: number }
   | { type: "blocked"; text: string; reasons: { code: string; detail: string }[] }
   | { type: "emergency"; kind: string; label: string; source: "keywords" | "model" }
   | { type: "transfer"; reason: string; to: "office" | "on_call" }
-  | { type: "status"; state: string; outcome?: string; summary?: string }
+  | { type: "status"; state: string; summary?: string; details?: { label: string; value: string }[] }
   | { type: "model_error" };
 
 export interface Scene {
@@ -28,6 +30,8 @@ export interface Scene {
   channel: string;
   lines: string[];
   after_hours: boolean;
+  slips: boolean;
+  hard: boolean;
 }
 
 export interface Desk {
@@ -47,6 +51,7 @@ export interface Visit {
   start: number;
   minutes: number;
   service: string;
+  skill: string;
   area: string;
   customer: string;
   call: string | null;

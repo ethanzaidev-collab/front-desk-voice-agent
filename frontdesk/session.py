@@ -27,6 +27,7 @@ class Session:
     failed_verifications: int = 0
     emergency: str | None = None
     history: list[dict[str, Any]] = field(default_factory=list)  # what the model is shown
+    details: list[tuple[str, str]] = field(default_factory=list)  # what changed, for the office screen
     events: int = 0
     started: datetime = field(init=False)
 

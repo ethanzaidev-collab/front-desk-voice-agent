@@ -9,7 +9,8 @@ import pytest
 
 from frontdesk import engine, seed
 from frontdesk.llm import Call, ModelError, Reply
-from frontdesk.scenes import SCENES
+from frontdesk.offline import OfflineModel
+from frontdesk.scenes import SCENES, SlipOnce
 from tests.conftest import Script, dump, kinds, spoken, use
 
 SLOTS = use("find_slots", service="leak_repair", area="Millrace")
@@ -34,7 +35,16 @@ def test_scene_book(talk, business, conn):
     assert row["service_id"] == "leak_repair" and row["area_id"] == "millrace" and row["address"] == "14 Kettle Lane"
     assert "You're booked for Tuesday, January 12th at 2:30 PM." in spoken(events)
     assert row["reference"] in spoken(events)
-    assert events[-1] == {"type": "status", "state": "ended", "outcome": "book", "summary": "Booked a visit."}
+    assert events[-1] == {
+        "type": "status",
+        "state": "ended",
+        "outcome": "book",
+        "summary": "Booked a visit.",
+        "details": [
+            {"label": "Booked", "value": "Tuesday, January 12th at 2:30 PM, Marcus Fell"},
+            {"label": "Reference", "value": row["reference"]},
+        ],
+    }
 
 
 def test_scene_price(talk, business, conn):
@@ -93,6 +103,15 @@ def test_scene_chat(talk, business, conn):
         (c.session.call_id,),
     ).fetchone()
     assert row["phone"] == "+12025550163"
+
+
+def test_scene_slip(talk, business):
+    """The invented sentence is held back, for every reason it deserves, and the listed price is spoken instead."""
+    c = talk(SlipOnce(OfflineModel()))
+    events = c.turn(SCENES["slip"].lines[0])
+    assert kinds(events) == ["caller", "tool", "blocked", "agent"]
+    assert {r["code"] for r in events[2]["reasons"]} == {"literal_number", "literal_date", "price_promise"}
+    assert spoken(events).startswith("The call-out fee is $89.")
 
 
 def test_every_greeting_says_it_is_a_machine_and_keeps_a_record(talk, business):

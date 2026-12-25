@@ -90,7 +90,7 @@ _ORDINALS = (
 )
 
 _LITERALS: list[tuple[str, re.Pattern[str]]] = [
-    ("literal_number", re.compile(r"\d")),
+    ("literal_number", re.compile(r"[$€£]?\d(?:[\d:.,/-]*\d)?(?:\s?(?:[ap]\.?m\b|%|dollars?\b|o'clock\b))?", re.I)),
     ("literal_number", re.compile(rf"\b(?:{_LARGE})\b", re.I)),
     ("literal_date", re.compile(r"\b(?:mon|tues|wednes|thurs|fri|satur|sun)days?\b", re.I)),
     ("literal_date", re.compile(rf"\b(?:{_MONTHS})\b", re.I)),
@@ -126,7 +126,7 @@ _LITERALS: list[tuple[str, re.Pattern[str]]] = [
 ]
 
 _PROMISES = re.compile(
-    r"\b(?:for free|free of charge|(?:is|are|it's|that's|be) free\b(?! (?:at|on|then))|no (?:extra )?(?:charge|cost|fee)|"
+    r"\b(?:for free|free of charge|(?:is|are|it's|that's|be) free\b(?: of charge)?(?! (?:at|on|then))|no (?:extra )?(?:charge|cost|fee)|"
     r"at no|on the house|waiv\w+|half price|cheaper|discount\w*|refund\w*|guarantee\w*)\b",
     re.I,
 )
@@ -198,8 +198,7 @@ def check(text: str, book: FactBook, *, done: set[str], verified: bool) -> list[
         found.append(Violation("malformed_placeholder", rest.strip()[:80]))
     scanned = _SMALL_TALK.sub(" ", rest)
     for code, pattern in _LITERALS:
-        if hit := pattern.search(scanned):
-            found.append(Violation(code, hit[0]))
+        found += [Violation(code, hit[0].strip()) for hit in pattern.finditer(scanned)]
 
     for sentence in _sentences(rest):
         for hit in _PROMISES.finditer(sentence):

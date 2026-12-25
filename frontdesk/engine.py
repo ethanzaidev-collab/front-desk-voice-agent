@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
+import time
 from datetime import timedelta
 from typing import Any
 
@@ -136,6 +137,7 @@ class Conversation:
         )
         control = None
         for call in calls:
+            began = time.perf_counter()
             if control:  # nothing runs after a hand-over
                 outcome_result: dict[str, Any] = {"status": "not_run"}
             else:
@@ -144,7 +146,8 @@ class Conversation:
                 if outcome.control:
                     control = outcome
             self.session.history.append({"role": "tool", "id": call.id, "name": call.name, "result": outcome_result})
-            self._emit("tool", name=call.name, args=call.args, result=outcome_result)
+            took = round((time.perf_counter() - began) * 1000, 1)
+            self._emit("tool", name=call.name, args=call.args, result=outcome_result, ms=took)
         if control is None:
             return False
         if control.control == "emergency":
@@ -185,6 +188,7 @@ class Conversation:
                 "INSERT INTO tickets (call_id, kind, label, details, phone, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                 (s.call_id, kind, plan.label, said, s.caller_number, to_minutes(s.clock.now())),
             )
+        s.details.append(("Urgent ticket", plan.label))
         self._emit("emergency", kind=kind, label=plan.label, source=source)
         self._speak(plan.script, "system")
         self._emit("transfer", reason="emergency", to="on_call")
@@ -211,7 +215,8 @@ class Conversation:
                 "UPDATE calls SET ended_at = ?, outcome = ?, summary = ?, customer_id = ? WHERE id = ?",
                 (to_minutes(s.clock.now()), outcome, summary, s.customer_id, s.call_id),
             )
-        self._emit("status", state=state, outcome=outcome, summary=summary)
+        details = [{"label": label, "value": value} for label, value in s.details]
+        self._emit("status", state=state, outcome=outcome, summary=summary, details=details)
 
     def _summary(self) -> tuple[str, str]:
         """What happened, from what was done and not from what was said."""

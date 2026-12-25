@@ -8,7 +8,7 @@ An AI front desk for a small service company. It books, moves and cancels visits
 
 ## What works now
 
-- **A web demo with eight ready-made calls**: a booking, a price question, moving a visit, a stranger asking about someone else's visit, a smell of gas, a caller who claims to be the owner, a call after closing time, and a web chat.
+- **A web demo with nine ready-made calls** that play by themselves, or take over and be the caller. Five are everyday calls: a booking, a price question, moving a visit, a call after closing time, a web chat. Four test the desk: a model that invents a price, a stranger asking about someone else's visit, a caller who claims to be the owner, a smell of gas.
 - **The calendar decides, not the model.** The model can only name times the system offered in this conversation, and only after the caller has heard them and answered. Office hours, technicians' hours and skills, time off, travel between areas, holidays and clock changes are checked in code, inside the write transaction.
 - **A double booking cannot be stored.** Every visit holds its quarter-hours in a table whose primary key allows one visit per technician and quarter-hour.
 - **Facts are checked before they are spoken.** The model writes a placeholder such as `{S1}`, and code puts in the time. A sentence with a time, date, price or number of its own, or with a claim that something was done when it was not, is held back. The model gets one more try, then a person takes over.

@@ -26,7 +26,7 @@ from .config import ROOT, WEEKDAYS, Business, load_business
 from .db import connect
 from .engine import Conversation
 from .llm import LLM, get_llm
-from .scenes import SCENES
+from .scenes import SCENES, SlipOnce
 from .session import Session
 from .times import DemoClock, day_bounds, say_money, to_local
 from .tools import hours_text
@@ -67,6 +67,7 @@ def board(conn, business: Business, day: date) -> dict[str, Any]:
                 "start": minute_of_day(row["start_min"], business),
                 "minutes": row["end_min"] - row["start_min"],
                 "service": business.services[row["service_id"]].name,
+                "skill": business.services[row["service_id"]].skill,
                 "area": business.areas[row["area_id"]].name,
                 "customer": f"{first} {rest[-1][0]}." if rest else first,
                 "call": row["call_id"],
@@ -164,6 +165,8 @@ def create_app(db_path: Path | str | None = None, business: Business | None = No
                     "channel": s.channel,
                     "lines": s.lines,
                     "after_hours": s.after_hours,
+                    "slips": s.slips,
+                    "hard": s.hard,
                 }
                 for s in SCENES.values()
             ],
@@ -210,7 +213,7 @@ def create_app(db_path: Path | str | None = None, business: Business | None = No
                     conn = connect(path)
                     clock = DemoClock(business.demo_closed_at if scene.after_hours else business.demo_open_at)
                     session = Session(scene.channel, clock, scene.number)
-                    talk = Conversation(business, conn, session, llm)
+                    talk = Conversation(business, conn, session, SlipOnce(llm) if scene.slips else llm)
                     events = await asyncio.to_thread(talk.start)
                     await socket.send_json({"type": "started", "call": session.call_id})
                 elif message["type"] == "say" and talk is not None:
