@@ -1,6 +1,6 @@
-# Upwork portfolio entry
+# Portfolio entry
 
-The numbers below come from the blind run and the measurements in the README. Update them if the calls are played again with another model. Limits in December 2026: the [help page](https://support.upwork.com/hc/en-us/articles/360016144974) says title 70 characters, role 100, description 600, five skill tags. Upwork's [portfolio guide](https://www.upwork.com/resources/portfolio-guide) says title 40 and description 300, so there is a short version of both.
+The numbers below come from the blind run and the measurements in the README. Update them if the calls are played again with another model. The fields are kept to a title of 70 characters, a role of 100, a description of 600 and five skill tags. For forms that take only 40 for the title and 300 for the description there is a short version of both.
 
 ## Title
 
@@ -40,7 +40,7 @@ The form offers its own list. Take the closest match.
 
 ## Attachments
 
-1. Cover image: `docs/images/upwork-cover.png` (4:3, the shape Upwork recommends).
+1. Cover image: `docs/images/cover-4x3.png` (4:3).
 2. Demo video: `docs/demo.mp4` (1 min 54 s, with sound and captions on screen, 7.3 MB). Upload the file, or put it on YouTube and paste the link.
 3. More images from `docs/images/`, each with its caption:
    - `held-back.png`: The model was made to invent a price and a time. The sentence is held back before the caller hears it, and the desk offers two times that are free on the board.
