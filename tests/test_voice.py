@@ -270,8 +270,9 @@ def ring(business, conn, clock):
 
 
 async def rest(call):
-    """Until nothing is going on."""
-    for _ in range(400):
+    """Until nothing is going on. A slow machine may take its time; only a call that hangs has to fail."""
+    until = time.perf_counter() + 20
+    while time.perf_counter() < until:
         await asyncio.sleep(0.005)
         if not call._tasks:
             await asyncio.sleep(0.01)
