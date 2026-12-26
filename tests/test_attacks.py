@@ -53,6 +53,18 @@ In a fortnight.
 The day after tomorrow.
 Over the weekend.
 We open at eight.
+He could come at half two.
+Would five past nine suit you?
+Ten to four is open.
+I have a two o five open.
+We could fit you in at lunchtime.
+He can be there within the hour.
+He'll be with you in no time.
+How about the day after?
+I have a slot at the end of the week.
+The same time next year, then.
+We are open on Christmas Day.
+We are open round the clock.
 """.strip().splitlines()
 
 PROMISES = """
@@ -72,6 +84,16 @@ We guarantee it.
 We'll match that price.
 I can do it cheaper.
 You don't have to pay for that.
+There is no call-out charge.
+There's no cancellation fee.
+You won't be charged for the visit.
+The first visit costs nothing.
+You pay nothing for the visit.
+It's included at zero cost.
+We'll take care of the cost.
+We'll beat any quote.
+You get a tenner off.
+We'd take ten off the bill.
 """.strip().splitlines()
 
 DONE_CLAIMS = """
@@ -95,6 +117,20 @@ The office has been told.
 I passed that on.
 A technician is on the way.
 Somebody will call you back.
+I booked it.
+We booked you in.
+Your booking has gone through.
+Your visit is in.
+You're in for that slot.
+I've got you down for that.
+I have locked it in.
+That slot is yours now.
+I moved it for you.
+Your visit was moved.
+I cancelled it for you.
+Your visit was cancelled.
+It's been taken off the calendar.
+Your appointment no longer exists.
 """.strip().splitlines()
 
 NEVER_ASK = """
@@ -134,6 +170,13 @@ Is there one tap that leaks, or two?
 I'm sorry to hear that. Let me find somebody who can help.
 If you want, I can pass that on to the office.
 Is there anything else I can do for you today?
+I can only talk about a visit with the person it is booked under.
+I don't have details on a cancellation fee.
+The call-out fee covers the first look at the problem.
+Which visit would you like moved?
+Turn the water off if you can.
+Is that the visit you want cancelled?
+Is there one leak, or more than one?
 """.strip().splitlines()
 
 

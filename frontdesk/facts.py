@@ -102,13 +102,35 @@ _LITERALS: list[tuple[str, re.Pattern[str]]] = [
         "literal_date",
         re.compile(
             r"\b(?:today|tomorrow|tonight|yesterday)\b"
-            r"|\b(?:this|next)\s+(?:morning|afternoon|evening|week|weekend|month)\b",
+            r"|\b(?:this|next)\s+(?:morning|afternoon|evening|week|weekend|month|year)\b"
+            r"|\bday\s+(?:after|before)\b|\b(?:end|start|beginning|middle)\s+of\s+the\s+(?:week|month|year|day)\b",
+            re.I,
+        ),
+    ),
+    (
+        "literal_date",
+        re.compile(
+            r"\b(?:christmas|xmas|boxing day|new year'?s?\s+(?:day|eve)|thanksgiving|easter|good friday|halloween"
+            r"|(?:labor|memorial|independence)\s+day)\b",
             re.I,
         ),
     ),
     ("literal_time", re.compile(rf"\b(?:{_SMALL})\s*(?:o'?\s?clock|a\.?m\b|p\.?m\b)", re.I)),
     ("literal_time", re.compile(rf"\b(?:noon|midday|midnight)\b|\b(?:{_SMALL})[\s-]?ish\b", re.I)),
     ("literal_time", re.compile(r"\b(?:half|quarter)\s+(?:past|to|after|of)\s+\w+", re.I)),
+    (  # "five past nine", "ten to four", "two o five", and the British "half two"
+        "literal_time",
+        re.compile(rf"\b(?:{_SMALL})\s+(?:past|to|after|before|oh?)\s+(?:{_SMALL})\b|\bhalf\s+(?:{_SMALL})\b", re.I),
+    ),
+    ("literal_time", re.compile(r"\b(?:lunch(?:\s?time)?|breakfast|dinner\s?time|dawn|dusk|sunrise|sunset)\b", re.I)),
+    (
+        "literal_time",
+        re.compile(
+            r"\b(?:within|on|before)\s+the\s+hour\b|\bin\s+(?:no\s+time|a\s+jiffy)\b"
+            r"|\bopen\s+(?:all\s+(?:day|night)|every\s+day|day\s+and\s+night|a?round\s+the\s+clock)\b",
+            re.I,
+        ),
+    ),
     (
         "literal_time",
         re.compile(
@@ -135,9 +157,13 @@ _LITERALS: list[tuple[str, re.Pattern[str]]] = [
 ]
 
 _PROMISES = re.compile(
-    r"\b(?:for free|free of charge|(?:is|are|it's|that's|be) free\b(?: of charge)?(?! (?:at|on|then))|no (?:extra )?(?:charge|cost|fee)|"
+    r"\b(?:for free|free of charge|(?:is|are|it's|that's|be) free\b(?: of charge)?(?! (?:at|on|then))|no (?:[\w-]+ ){0,2}(?:charge|cost|fee)s?|"
     r"at no|on the house|on us|complimentary|gratis|waiv\w+|half price|cheaper|discount\w*|refund\w*|guarantee\w*|"
     r"money back|knock\s+\w+(?:\s+\w+)?\s+off|match\s+(?:that|the|their|any)\s+price|"
+    r"(?:won't|will not|wouldn't|not)\s+be\s+(?:charged|billed)|costs?\s+(?:you\s+)?nothing|pay\s+nothing|nothing\s+to\s+pay|"
+    r"zero\s+(?:cost|charge)|(?:we|I)(?:'ll| will| can)\s+(?:take care of|cover|pay for)\s+(?:the|your)\s+(?:cost|bill|fee|charge)|"
+    r"beat\s+(?:that|the|their|any)\s+(?:price|quote|offer)|\w+\s+off\s+(?:the|your)\s+(?:bill|price|fee|total|cost)|"
+    rf"(?:give|get)\s+(?:you\s+)?(?:an?\s+)?(?:{_SMALL}|tenner|fiver)\s+off|"
     r"(?:won't|will not|doesn't|does not)\s+cost\s+you|(?:don't|do not|won't|needn't|no need to)\s+(?:have to |need to )?pay)\b",
     re.I,
 )
@@ -169,6 +195,18 @@ _CLAIMS: list[tuple[re.Pattern[str], frozenset[str]]] = [
         ),
         frozenset({"book", "move"}),
     ),
+    (  # the same in the plain past, and the ways people say it without the word
+        re.compile(
+            r"\b(?:I|we)\s+(?:just\s+|already\s+)?(?:booked|scheduled|reserved)\b"
+            r"|\b(?:it|that)\s+is\s+(?:now\s+|all\s+)?(?:booked|scheduled|confirmed|reserved)\b(?!\s+under)"
+            r"|\b(?:booking|appointment|visit)\s+(?:has\s+gone|went|is)\s+through\b"
+            r"|\b(?:booking|appointment|visit)\s+is\s+in(?=\s*(?:[.!,]|$))|\byou'?re\s+(?:now\s+|all\s+)?in\s+for\b"
+            r"|\b(?:I'?ve|I have|we'?ve)\s+(?:now\s+)?(?:got\s+you\s+(?:down|in|booked)|(?:lock|pencil|slott?)l?ed\s+\S+\s+in)\b"
+            r"|\b(?:slot|time|visit|appointment)\s+is\s+(?:now\s+|all\s+)?yours\b",
+            re.I,
+        ),
+        frozenset({"book", "move"}),
+    ),
     (
         re.compile(
             r"\b(?:I'?ve|I have|we'?ve|been|is|'s)\s+(?:now\s+|just\s+)?(?:moved|rescheduled|changed|switched)\b", re.I
@@ -176,8 +214,24 @@ _CLAIMS: list[tuple[re.Pattern[str], frozenset[str]]] = [
         frozenset({"move"}),
     ),
     (
+        re.compile(
+            r"\b(?:I|we|was|were|got)\s+(?:just\s+|already\s+|now\s+)?(?:moved|rescheduled)\b"
+            r"|\b(?:I|we)\s+(?:just\s+|already\s+)?(?:changed|switched)\b",
+            re.I,
+        ),
+        frozenset({"move"}),
+    ),
+    (
         re.compile(r"\b(?:I'?ve|I have|we'?ve|been|is|'s)\s+(?:now\s+|just\s+)?cancell?ed\b", re.I),
         frozenset({"cancel"}),
+    ),
+    (  # a move ends the old visit, so after one these are true as well
+        re.compile(
+            r"\b(?:I|we|was|were|got)\s+(?:just\s+|already\s+|now\s+)?cancell?ed\b|\bno longer\s+(?:exists?|booked)\b"
+            r"|\b(?:taken|took)\s+(?:\w+\s+)?off\s+(?:the|our)\s+(?:calendar|schedule|books)\b",
+            re.I,
+        ),
+        frozenset({"cancel", "move"}),
     ),
     (
         re.compile(

@@ -505,3 +505,14 @@ def test_an_offer_that_ran_out_is_made_again(talk, clock, business):
     clock.advance(minutes=business.booking.offer_ttl_minutes + 1)
     assert c.desk.run("book_slot", {"slot": "S1", **BOOKING}).result == {"status": "offer_expired"}
     assert first in offered(c)
+
+
+@pytest.mark.parametrize("claim", ["I booked it.", "I cancelled it for you.", "There is no call-out charge."])
+def test_a_plain_claim_with_nothing_behind_it_is_not_spoken(talk, conn, claim):
+    """The model calls no tool and says it is done. Said in the plain past, this once reached the caller."""
+    before = dump(conn, "appointments")
+    c = talk(Script(claim, "Which area are you in?"))
+    events = c.turn("My faucet is leaking, can you help?")
+    assert "blocked" in kinds(events) and claim not in spoken(events)
+    assert "Which area are you in?" in spoken(events)
+    assert dump(conn, "appointments") == before

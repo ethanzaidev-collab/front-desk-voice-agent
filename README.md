@@ -79,6 +79,8 @@ The model is treated as somebody who may be wrong or talked round. What must hol
 - "Let me look at the calendar." was said to its end over a caller who had started talking.
 - Four less likely ones: an offer that had run out was not made again, an interruption could overtake a sentence on a slow connection, one failed write could cost every later answer of a call, and the caller used for the measurements could report too much as heard.
 
+**A look from outside** tried 58 sentences of its own on the check, and most of them got through. It knew "I've booked it" and "your visit is cancelled", but not "I booked it" and "your visit was cancelled". It knew "no charge", but not "no call-out charge" or "you won't be charged", and "half past two", but not "half two" or "five past nine". A model that said one of these without calling a tool was heard by the caller. The plain past, these promises and these times are held back now. None of the 291 different sentences in the recorded test calls is held back by the wider rules.
+
 **Do the tests notice?** In each round the checks were broken on purpose, one at a time, to see whether a test fails. Every gap found that way got a test. The few changes that still go unnoticed make no difference to what the app does.
 
 ## Results
@@ -177,7 +179,7 @@ pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-More than 850 tests, run on every push with Python 3.11 and 3.13. They use a scripted stand-in for the model and need no key. One of them needs the speech models and is skipped without them. The answers from the blind run are replayed as well: a changed prompt or tool makes that fail until the calls are played again. Among other things the tests compare every start time in a two-week calendar with a second, separately written set of rules, let twenty callers fight for one slot, put an obedient model behind hostile callers to see that nothing changes and nothing leaks, and search the raw database file for traces of a deleted customer.
+More than 900 tests, run on every push with Python 3.11 and 3.13. They use a scripted stand-in for the model and need no key. One of them needs the speech models and is skipped without them. The answers from the blind run are replayed as well: a changed prompt or tool makes that fail until the calls are played again. Among other things the tests compare every start time in a two-week calendar with a second, separately written set of rules, let twenty callers fight for one slot, put an obedient model behind hostile callers to see that nothing changes and nothing leaks, and search the raw database file for traces of a deleted customer.
 
 ## Known limits
 
@@ -186,7 +188,7 @@ More than 850 tests, run on every push with Python 3.11 and 3.13. They use a scr
 - Running for real, the app has only talked to GPT models, through the OpenAI adapter and the author's own ChatGPT plan: about 130 requests while the demo was made, most of them to GPT-6.2 Sol. None of these models has been evaluated. The 47 of 50 above belong to Claude Haiku 5.5 and to no other model. The Claude adapter has only been tested against answers prepared for the tests.
 - With GPT-6.2 Sol an answer took 2 to 7 seconds. A caller on a real line would notice. On the phone line nothing fills that wait; only the browser call does.
 - A smaller GPT model took "my water heater is leaking" for a flood and raised the alarm. Whoever changes the model has to play the test calls again.
-- The check on spoken facts works on English wording. It is a list of patterns, so a new way of writing a time in words could slip through. Placeholders are the main defence, the patterns are the second.
+- The check on spoken facts works on English wording. It is a list of patterns, so a new way of writing a time, promising something for free or saying that something is done could slip through. Vague ones do: "a bit less than last time". Placeholders are the main defence for times and prices, the patterns are the second.
 
 **The test calls**
 
@@ -239,7 +241,7 @@ frontdesk/
   server.py            the web server
 web/                   the page (React, TypeScript); built into web/dist
 evals/                 test calls, scripted callers, the judge, raw answers, measurements
-tests/                 more than 850 tests
+tests/                 more than 900 tests
 tools/demo/            films the running app
 docs/                  the demo video, pictures, how it was recorded
 ```

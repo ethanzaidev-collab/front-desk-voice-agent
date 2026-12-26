@@ -103,8 +103,19 @@ def test_normal_sentences_pass(book, text):
 
 
 CLAIMS = {
-    "book": ["You're booked for {S1}.", "I've booked that for you.", "Your visit is confirmed.", "It's scheduled."],
-    "move": ["I've moved it to {S1}.", "Your visit has been rescheduled.", "We've changed your appointment."],
+    "book": [
+        "You're booked for {S1}.",
+        "I've booked that for you.",
+        "Your visit is confirmed.",
+        "It's scheduled.",
+        "I booked it.",
+    ],
+    "move": [
+        "I've moved it to {S1}.",
+        "Your visit has been rescheduled.",
+        "We've changed your appointment.",
+        "I moved it.",
+    ],
     "cancel": ["I've cancelled your visit.", "That has been canceled.", "Your appointment is now cancelled."],
     "message": ["I've passed your message on.", "Someone will call you back.", "I have taken a message."],
     "transfer": ["I'm connecting you now.", "I'll transfer you."],
